@@ -1,68 +1,121 @@
-function Test-Interactive
-{
+function Test-Interactive {
     <#
-    .Synopsis
+    .SYNOPSIS
         Determines whether both the user and process are interactive.
     #>
+    [CmdletBinding()]
+    param()
 
-    [CmdletBinding()] Param()
-    [Environment]::UserInteractive -and !([Environment]::GetCommandLineArgs() | Where-Object { $_ -ilike '-NonI*' })
+    if (-not [Environment]::UserInteractive) {
+        return $false
+    }
+    if ([Environment]::GetCommandLineArgs() | Where-Object { $_ -ilike '-NonI*' }) {
+        return $false
+    }
+    try {
+        if ([Console]::IsInputRedirected) {
+            return $false
+        }
+    } catch {
+        Write-Verbose "Console input redirection check unavailable: $_"
+    }
+    return $true
 }
 
-if ((Test-Interactive) -eq $false) {
-    return;
+if (-not (Test-Interactive)) {
+    return
 }
 
 # Force loading PSReadLine
 if ($null -eq (Get-Module -Name PSReadLine)) {
-	Import-Module PSReadLine
+    Import-Module -Name PSReadLine -ErrorAction Ignore
 }
 
-# Create variable to script's folder
-New-Variable -Name 'PSUserRoot' -Value (Split-Path -Path $PROFILE -Parent) -Option Constant,AllScope -Scope Global
+# Resolve profile directory (preserving the profile folder alongside symlinks)
+$profileRoot = Split-Path -Path $PROFILE -Parent
+if (-not (Get-Variable -Name 'PSUserRoot' -Scope Global -ErrorAction Ignore)) {
+    New-Variable -Name 'PSUserRoot' -Value $profileRoot -Option Constant,AllScope -Scope Global
+}
 
-# Load Utilities Script
-. "$PSUserRoot\Scripts\Utilities.ps1"
-# Load git helers
-. "$PSUserRoot\Scripts\GitHelpers.ps1"
-# Load .NET helpers
-. "$PSUserRoot\Scripts\DotNetHelpers.ps1"
+# Import Shmuelie PowerShell modules when installed (see shmuelie/powershell-modules)
+foreach ($moduleName in @('Shmuelie.Utilities', 'Shmuelie.Git', 'Shmuelie.DotNet', 'Shmuelie.VisualStudio')) {
+    if ($null -eq (Get-Module -Name $moduleName) -and $null -ne (Get-Module -ListAvailable -Name $moduleName)) {
+        Import-Module -Name $moduleName -ErrorAction Ignore
+    }
+}
 
 # Configure PSReadLine
-. "$PSUserRoot\Microsoft.PowerShell_PSReadLineConfig.ps1"
+$psReadLineConfig = Join-Path -Path $PSUserRoot -ChildPath 'Microsoft.PowerShell_PSReadLineConfig.ps1'
+if (Test-Path -LiteralPath $psReadLineConfig) {
+    . $psReadLineConfig
+}
 
 # Produce UTF-8 by default
 # https://news.ycombinator.com/item?id=12991690
-$PSDefaultParameterValues["Out-File:Encoding"] = "utf8"
+$PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'
 
 # https://technet.microsoft.com/en-us/magazine/hh241048.aspx
-$MaximumHistoryCount = 10000;
+$MaximumHistoryCount = 10000
 
 # Common Paths
-CreatePathVariable 'repos' $env:SOURCE_REPOS
-if ($null -ne $repos) {
-	CreatePathVariable 'shmuelie' "$repos/shmuelie"
-	TryImportModule  "$shmuelie/PSVSEnv"
+$pathSep = [System.IO.Path]::PathSeparator
+if ($null -ne (Get-Command -Name New-PathVariable -ErrorAction Ignore)) {
+    if (-not (Get-Variable -Name 'repos' -Scope Global -ErrorAction Ignore)) {
+        New-PathVariable -Name 'repos' -Path $env:SOURCE_REPOS
+    }
+    if ((Get-Variable -Name 'repos' -Scope Global -ErrorAction Ignore) -and
+        -not (Get-Variable -Name 'shmuelie' -Scope Global -ErrorAction Ignore)) {
+        New-PathVariable -Name 'shmuelie' -Path (Join-Path -Path $repos -ChildPath 'shmuelie')
+    }
 }
 
-if (Test-Path "$PSUserRoot\Microsoft.PowerShell_paths.ps1") {
-	. "$PSUserRoot\Microsoft.PowerShell_paths.ps1"
+$localPathsScript = Join-Path -Path $PSUserRoot -ChildPath 'Microsoft.PowerShell_paths.ps1'
+if (Test-Path -LiteralPath $localPathsScript) {
+    . $localPathsScript
 }
 
-# Enabled VS environment
-if ($null -ne (Get-Command Set-VS2022 -ErrorAction SilentlyContinue)) {
-	Set-VS2022 -Architecture amd64 -HostArchitecture amd64
-	CreateGlobalConst 'CppSdkIncludes' ($env:INCLUDE -split ';' | Resolve-Path)
+# Enable VS environment on Windows when installed (via Shmuelie.VisualStudio)
+$isWindowsHost = ($PSVersionTable.PSVersion.Major -le 5) -or $IsWindows
+if ($isWindowsHost -and ($null -ne (Get-Command -Name Set-VS2022 -ErrorAction Ignore))) {
+    try {
+        Set-VS2022 -Architecture amd64 -HostArchitecture amd64
+        if (($null -ne (Get-Command -Name New-GlobalConstant -ErrorAction Ignore)) -and
+            $env:INCLUDE -and
+            -not (Get-Variable -Name 'CppSdkIncludes' -Scope Global -ErrorAction Ignore)) {
+            $sdkIncludes = @($env:INCLUDE -split [regex]::Escape($pathSep) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Resolve-Path)
+            if ($sdkIncludes.Count -gt 0) {
+                New-GlobalConstant -Name 'CppSdkIncludes' -Value $sdkIncludes
+            }
+        }
+    } catch {
+        Write-Verbose "Visual Studio 2022 environment unavailable: $_"
+    }
 }
 
-CreateGlobalConst 'Paths' ($env:Path -split ';' | Where-Object -FilterScript {
-    ($_ -NE '') -and ((Test-Path -Path $_) -eq $true)
-} | Resolve-Path)
+if (($null -ne (Get-Command -Name New-GlobalConstant -ErrorAction Ignore)) -and
+    -not (Get-Variable -Name 'Paths' -Scope Global -ErrorAction Ignore)) {
+    $resolvedPaths = @($env:Path -split [regex]::Escape($pathSep) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Resolve-Path)
+    if ($resolvedPaths.Count -gt 0) {
+        New-GlobalConstant -Name 'Paths' -Value $resolvedPaths
+    }
+}
 
 # Load custom prompt
-. "$PSUserRoot\Microsoft.PowerShell_prompt.ps1"
+$promptScript = Join-Path -Path $PSUserRoot -ChildPath 'Microsoft.PowerShell_prompt.ps1'
+if (Test-Path -LiteralPath $promptScript) {
+    . $promptScript
+}
 
-# Import the Chocolatey Profile that contains the necessary code to enable tab-completions to function for `choco`.
-TryImportModule "$env:ChocolateyInstall\helpers\chocolateyProfile.psm1"
-# Import vcpkg auto completion
-TryImportModule "$repos\microsoft\vcpkg\scripts\posh-vcpkg"
+# Import optional completions
+if ($null -ne (Get-Command -Name Import-ModuleSafe -ErrorAction Ignore)) {
+    if ($env:ChocolateyInstall) {
+        Import-ModuleSafe -Path (Join-Path -Path $env:ChocolateyInstall -ChildPath 'helpers' | Join-Path -ChildPath 'chocolateyProfile.psm1')
+    }
+    if (Get-Variable -Name 'repos' -Scope Global -ErrorAction Ignore) {
+        $vcpkgCompletion = Join-Path -Path $repos -ChildPath 'microsoft' |
+            Join-Path -ChildPath 'vcpkg' |
+            Join-Path -ChildPath 'scripts' |
+            Join-Path -ChildPath 'posh-vcpkg'
+        Import-ModuleSafe -Path $vcpkgCompletion
+    }
+}

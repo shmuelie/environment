@@ -1,0 +1,119 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  shellcheck:
+    name: ShellCheck & Bash syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Bash syntax and lint with ShellCheck
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=(
+            bash/.bashrc
+            bash/.bash_aliases
+            bash/.bash_exports
+            bash/upgrade.sh
+          )
+          if [ -f install.sh ]; then
+            files+=(install.sh)
+          fi
+          bash -n "${files[@]}"
+          shellcheck -s bash "${files[@]}"
+
+  psscriptanalyzer:
+    name: PowerShell syntax & PSScriptAnalyzer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
+            Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force -SkipPublisherCheck
+          }
+
+      - name: Validate PowerShell scripts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @()
+          if (Test-Path -LiteralPath powershell) {
+            $files += Get-ChildItem -Path powershell -Filter '*.ps1' -Recurse
+          }
+          if (Test-Path -LiteralPath install.ps1) {
+            $files += Get-Item -LiteralPath install.ps1
+          }
+
+          $parseFailures = @()
+          $nonAsciiFailures = @()
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+            foreach ($err in $errors) {
+              $parseFailures += "$($file.FullName): $($err.Message)"
+            }
+            $bytes = [System.IO.File]::ReadAllBytes($file.FullName)
+            if ($bytes | Where-Object { $_ -gt 127 }) {
+              $nonAsciiFailures += $file.FullName
+            }
+          }
+          if ($parseFailures.Count -gt 0) {
+            $parseFailures | ForEach-Object { Write-Error $_ }
+            exit 1
+          }
+          if ($nonAsciiFailures.Count -gt 0) {
+            $nonAsciiFailures | ForEach-Object { Write-Error "Non-ASCII bytes found in $_" }
+            exit 1
+          }
+
+          $results = foreach ($file in $files) {
+            Invoke-ScriptAnalyzer -Path $file.FullName -Severity Error, Warning
+          }
+          if ($results) {
+            $results | Format-Table -AutoSize
+            exit 1
+          }
+
+  config-validation:
+    name: Config, line-ending, and newline checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Git config
+        shell: bash
+        run: git config --file git/.gitconfig --list >/dev/null
+
+      - name: Verify LF line endings and trailing newlines
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import subprocess, sys
+          files = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          failed = []
+          for f in files:
+              data = open(f, "rb").read()
+              if b"\r\n" in data:
+                  failed.append(f"{f}: contains CRLF line endings")
+              if data and not data.endswith(b"\n"):
+                  failed.append(f"{f}: missing trailing newline")
+          if failed:
+              print("\n".join(failed), file=sys.stderr)
+              sys.exit(1)
+          print(f"Verified {len(files)} files: LF endings and trailing newlines OK")
+          PY

@@ -1,2 +1,13 @@
-# Enable LF normalization for all files
+# Enable LF normalization by default
 * text=auto
+
+# Enforce LF line endings for shell scripts, dotfiles, and repository configs
+*.sh text eol=lf
+bash/* text eol=lf
+git/* text eol=lf
+nano/* text eol=lf
+tmux/* text eol=lf
+.editorconfig text eol=lf
+.gitattributes text eol=lf
+.gitignore text eol=lf
+.github/** text eol=lf

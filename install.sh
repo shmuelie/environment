@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+DEFAULT_PACKAGES=(bash git nano tmux)
+
+usage() {
+    cat <<'EOF'
+Usage: ./install.sh [OPTIONS] [PACKAGE...]
+
+Idempotently symlink Stow-compatible dotfile packages into TARGET (default: $HOME).
+
+Options:
+  --target DIR   Target root directory (default: $HOME)
+  --dry-run      Print planned link actions without modifying the filesystem
+  --backup       Back up conflicting existing files before replacing with symlinks
+  -h, --help     Show this help message
+
+Packages (default: bash git nano tmux):
+  bash, git, nano, tmux
+EOF
+}
+
+link_file() {
+    local src="$1" dst="$2" dry_run="$3" backup="$4"
+    local dst_dir current_target backup_path
+
+    dst_dir=$(dirname -- "$dst")
+
+    if [ -L "$dst" ]; then
+        current_target=$(readlink -- "$dst") || return 1
+        if [ "$current_target" = "$src" ]; then
+            printf '  [ok]     %s -> %s\n' "$dst" "$src"
+            return 0
+        fi
+    fi
+
+    if [ -e "$dst" ] || [ -L "$dst" ]; then
+        if [ "$backup" -ne 1 ]; then
+            printf '  [error]  %s already exists (re-run with --backup to preserve and replace)\n' "$dst" >&2
+            return 1
+        fi
+        backup_path="${dst}.bak.$(date +%Y%m%d-%H%M%S)"
+        if [ "$dry_run" -eq 1 ]; then
+            printf '  [dry-run] mv %s -> %s\n' "$dst" "$backup_path"
+        else
+            mv -- "$dst" "$backup_path" || return 1
+            printf '  [backup] %s -> %s\n' "$dst" "$backup_path"
+        fi
+    fi
+
+    if [ "$dry_run" -eq 1 ]; then
+        printf '  [dry-run] ln -s %s -> %s\n' "$src" "$dst"
+    else
+        mkdir -p -- "$dst_dir" || return 1
+        ln -s -- "$src" "$dst" || return 1
+        printf '  [link]   %s -> %s\n' "$dst" "$src"
+    fi
+}
+
+install_package() {
+    local pkg="$1" target="$2" dry_run="$3" backup="$4"
+    local pkg_dir="$SCRIPT_DIR/$pkg"
+    local src rel dst failed=0
+
+    if [ ! -d "$pkg_dir" ]; then
+        printf 'Unknown package directory: %s\n' "$pkg" >&2
+        return 1
+    fi
+
+    printf '==> Package: %s\n' "$pkg"
+    while IFS= read -r -d '' src; do
+        rel=${src#"$pkg_dir"/}
+        case "$rel" in
+            *.local) continue ;;
+        esac
+        dst="$target/$rel"
+        if ! link_file "$src" "$dst" "$dry_run" "$backup"; then
+            failed=1
+        fi
+    done < <(find "$pkg_dir" -mindepth 1 \( -type f -o -type l \) -print0 | sort -z)
+
+    return "$failed"
+}
+
+main() {
+    local target="$HOME" dry_run=0 backup=0
+    local -a packages=()
+    local pkg failed=0
+
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --target)
+                [ "$#" -ge 2 ] || { printf 'Missing value for --target\n' >&2; return 2; }
+                target="$2"
+                shift 2
+                ;;
+            --dry-run)
+                dry_run=1
+                shift
+                ;;
+            --backup)
+                backup=1
+                shift
+                ;;
+            -h|--help)
+                usage
+                return 0
+                ;;
+            --)
+                shift
+                while [ "$#" -gt 0 ]; do
+                    packages+=("$1")
+                    shift
+                done
+                ;;
+            -*)
+                printf 'Unknown option: %s\n' "$1" >&2
+                usage >&2
+                return 2
+                ;;
+            *)
+                packages+=("$1")
+                shift
+                ;;
+        esac
+    done
+
+    if [ "${#packages[@]}" -eq 0 ]; then
+        packages=("${DEFAULT_PACKAGES[@]}")
+    fi
+
+    for pkg in "${packages[@]}"; do
+        case "$pkg" in
+            bash|git|nano|tmux) ;;
+            *)
+                printf 'Unsupported Unix package: %s (expected one of: bash git nano tmux)\n' "$pkg" >&2
+                return 2
+                ;;
+        esac
+    done
+
+    for pkg in "${packages[@]}"; do
+        if ! install_package "$pkg" "$target" "$dry_run" "$backup"; then
+            failed=1
+        fi
+    done
+
+    return "$failed"
+}
+
+main "$@"
