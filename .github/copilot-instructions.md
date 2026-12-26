@@ -21,7 +21,8 @@ Personal cross-platform environment dotfiles and shell startup configurations (L
 - `powershell/Microsoft.PowerShell_prompt.ps1` caches optional command availability at load time, uses `Get-GitStatusSummary` + `Format-GitStatusSegment` from `Shmuelie.Git` (falling back to `posh-git` if present), suppresses `WindowTitle` updates when `$env:COPILOT_CLI` is set, and skips VCS status output inside `$env:TMUX`.
 
 ### Installation & Bootstrap
-- `install.sh` idempotently symlinks default Unix packages (`bash`, `git`, `nano`, `tmux`, `gh`) and optional packages (`htop`, `mc`) into `$HOME` (matching `stow -t ~ ...`) with `--target`, `--dry-run`, and `--backup`.
+- `install.sh` idempotently symlinks default Unix packages (`bash`, `git`, `nano`, `tmux`, `gh`) and optional packages (`htop`, `mc`) into `$HOME` (matching `stow -t ~ ...`) with `--target`, `--dry-run`, and `--backup`, plus `--emit-dev-setup` to emit a resolved v1 `dev-setup` JSON combining `dev-setup.json` with literal dotfile symlink resources.
+- `dev-setup.json` declares portable v1 resources (`copilotMarketplace`, `copilotPlugin`, `uvTool`) for `shmuelie/bash-scripts`'s `dev-setup check|apply` (no literal host paths).
 - `install.ps1` uses `[CmdletBinding(SupportsShouldProcess)]` (`-WhatIf`/`-Confirm`, `-Copy`, `-Backup`) to link or copy `powershell/` into `$PROFILE`'s directory and `git/` into `$HOME`.
 
 ### Relationship to Sibling Repositories

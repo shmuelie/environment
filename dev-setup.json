@@ -1,0 +1,112 @@
+{
+  "version": 1,
+  "resources": [
+    {
+      "type": "copilotMarketplace",
+      "name": "awesome-copilot",
+      "repository": "github/awesome-copilot"
+    },
+    {
+      "type": "copilotMarketplace",
+      "name": "copilot-plugins",
+      "repository": "github/copilot-plugins"
+    },
+    {
+      "type": "copilotMarketplace",
+      "name": "shmuelie-skills",
+      "repository": "shmuelie/shmuelie-skills"
+    },
+    {
+      "type": "copilotPlugin",
+      "source": "awesome-copilot@awesome-copilot"
+    },
+    {
+      "type": "copilotPlugin",
+      "source": "project-documenter@awesome-copilot"
+    },
+    {
+      "type": "copilotPlugin",
+      "source": "rhost@awesome-copilot"
+    },
+    {
+      "type": "copilotPlugin",
+      "source": "cpp-language-server@copilot-plugins"
+    },
+    {
+      "type": "copilotPlugin",
+      "source": "shmuelie-authoring@shmuelie-skills"
+    },
+    {
+      "type": "copilotPlugin",
+      "source": "shmuelie-ci@shmuelie-skills"
+    },
+    {
+      "type": "copilotPlugin",
+      "source": "shmuelie-copilot@shmuelie-skills"
+    },
+    {
+      "type": "copilotPlugin",
+      "source": "shmuelie-data@shmuelie-skills"
+    },
+    {
+      "type": "copilotPlugin",
+      "source": "shmuelie-devenv@shmuelie-skills"
+    },
+    {
+      "type": "copilotPlugin",
+      "source": "shmuelie-dotnet@shmuelie-skills"
+    },
+    {
+      "type": "copilotPlugin",
+      "source": "shmuelie-github@shmuelie-skills"
+    },
+    {
+      "type": "copilotPlugin",
+      "source": "shmuelie-microsoft-store@shmuelie-skills"
+    },
+    {
+      "type": "copilotPlugin",
+      "source": "shmuelie-msix@shmuelie-skills"
+    },
+    {
+      "type": "copilotPlugin",
+      "source": "shmuelie-nuget@shmuelie-skills"
+    },
+    {
+      "type": "copilotPlugin",
+      "source": "shmuelie-powershell@shmuelie-skills"
+    },
+    {
+      "type": "copilotPlugin",
+      "source": "shmuelie-systems@shmuelie-skills"
+    },
+    {
+      "type": "copilotPlugin",
+      "source": "shmuelie-typescript@shmuelie-skills"
+    },
+    {
+      "type": "copilotPlugin",
+      "source": "shmuelie-winui@shmuelie-skills"
+    },
+    {
+      "type": "uvTool",
+      "name": "elf-size-analyze"
+    },
+    {
+      "type": "uvTool",
+      "name": "invoke"
+    },
+    {
+      "type": "uvTool",
+      "name": "qemu-qmp"
+    },
+    {
+      "type": "uvTool",
+      "name": "shellcheck-py"
+    },
+    {
+      "type": "uvTool",
+      "name": "zfs-tui"
+    }
+  ]
+}

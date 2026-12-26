@@ -50,6 +50,23 @@ stow -t ~ bash git nano tmux gh
 stow -t ~ htop mc
 ```
 
+### Declarative Tool & Plugin Setup (`dev-setup`)
+
+If [`shmuelie/bash-scripts`](https://github.com/shmuelie/bash-scripts) is installed, `dev-setup.json` declares standard Copilot marketplaces, Copilot plugins, and `uv` tools for `dev-setup`:
+
+```bash
+# Check tool/plugin state
+dev-setup check dev-setup.json
+
+# Preview or apply tool/plugin setup
+dev-setup apply --dry-run dev-setup.json
+dev-setup apply dev-setup.json
+
+# Emit a combined manifest including resolved dotfile symlinks for $HOME
+./install.sh --emit-dev-setup > /tmp/dev-setup.resolved.json
+dev-setup check /tmp/dev-setup.resolved.json
+```
+
 ### Windows / PowerShell
 
 ```powershell
