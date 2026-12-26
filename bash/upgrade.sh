@@ -553,16 +553,30 @@ helper_install_preflight() {
     [ "$count" -gt 0 ] || { helper_error "No commands found in $repo/bin"; return 1; }
 }
 
+resolve_bash_scripts_repo() {
+    local primary="${SOURCE_REPOS:-$HOME/sources/repos}/shmuelie/bash-scripts/main"
+    local fallback="$HOME/.local/share/bash-scripts"
+    if [ -d "$primary" ]; then
+        printf '%s\n' "$primary"
+        return 0
+    fi
+    if [ -d "$fallback" ]; then
+        printf '%s\n' "$fallback"
+        return 0
+    fi
+    return 1
+}
+
 update_helpers() (
     local required="${1:-0}"
-    local repo="${SOURCE_REPOS:-$HOME/sources/repos}/shmuelie/bash-scripts/main"
+    local repo=""
     local prefix="$HOME/.local/bin" rc="$HOME/.bashrc"
     local check_rc=1
     local top branch remote upstream changes before target status file link
 
-    if [ ! -d "$repo" ]; then
+    if ! repo=$(resolve_bash_scripts_repo); then
         if [ "$required" -eq 1 ]; then
-            helper_error "Missing expected checkout: $repo"
+            helper_error "Missing expected checkout (checked ${SOURCE_REPOS:-$HOME/sources/repos}/shmuelie/bash-scripts/main and $HOME/.local/share/bash-scripts)"
             return 1
         fi
         return 0

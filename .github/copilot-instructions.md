@@ -5,7 +5,7 @@ Personal cross-platform environment dotfiles and shell startup configurations (L
 ## Architecture
 
 ### GNU Stow-Compatible Unix Packages
-- `bash/`: `.bashrc`, `.bash_aliases`, `.bash_exports`, `.inputrc`, `.profile` (POSIX `sh`-compatible), and `upgrade.sh`. `bash/.bashrc` guards on interactive shells (`case $- in *i*)`), TTY-checks `exec tmux`, normalizes `TERM=tmux-256color`, clears OSC 9;4 progress bars via an idempotent `PROMPT_COMMAND` hook, and conditionally sources `~/.bash_aliases`, `~/.bash_exports` (which loads `~/.bash_exports.local`), Cargo, NVM, and `shmuelie/bash-scripts` via `SOURCE_REPOS`.
+- `bash/`: `.bashrc`, `.bash_aliases`, `.bash_exports`, `.inputrc`, `.profile` (POSIX `sh`-compatible), and `upgrade.sh`. `bash/.bashrc` guards on interactive shells (`case $- in *i*)`), TTY-checks `exec tmux`, normalizes `TERM=tmux-256color`, clears OSC 9;4 progress bars via an idempotent `PROMPT_COMMAND` hook, and conditionally sources `~/.bash_aliases`, `~/.bash_exports` (which loads `~/.bash_exports.local`), Cargo, NVM, and `shmuelie/bash-scripts` (checking `$SOURCE_REPOS/shmuelie/bash-scripts/main`, falling back to `~/.local/share/bash-scripts`).
 - `git/`: user-level `.gitconfig` (with `[include] path = ~/.gitconfig.local`) and `.gitattributes`. Distinct from repo-root `.gitattributes`, which governs this repository's own line endings.
 - `nano/`: `.nanorc` (expects syntax definitions under `~/.nano/*.nanorc`).
 - `tmux/`: `.tmux.conf` targeting `/bin/bash` with `tmux-256color`, single-quoted `RGB`/`Smulx`/`progressbar` overrides, OSC 9;4 tab progress indicators, portable `tmux-tui` popup, and guarded `tpm`.

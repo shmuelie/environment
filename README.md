@@ -20,7 +20,7 @@ Unix packages follow a GNU Stow-compatible layout mirroring `$HOME`:
 ## Prerequisites & Companion Repositories
 
 - **PowerShell modules** ([`shmuelie/powershell-modules`](https://github.com/shmuelie/powershell-modules)): `Shmuelie.Utilities`, `Shmuelie.Git`, `Shmuelie.DotNet`, and `Shmuelie.VisualStudio` (loaded automatically when installed; the profile falls back gracefully if absent).
-- **Bash tooling** ([`shmuelie/bash-scripts`](https://github.com/shmuelie/bash-scripts)): reusable Bash Git, Copilot, and developer helper scripts (sourced automatically by `bash/.bashrc` when cloned under `$SOURCE_REPOS/shmuelie/bash-scripts/main`).
+- **Bash tooling** ([`shmuelie/bash-scripts`](https://github.com/shmuelie/bash-scripts)): reusable Bash Git, Copilot, and developer helper scripts (discovered automatically by `bash/.bashrc` and `bash/upgrade.sh` under `$SOURCE_REPOS/shmuelie/bash-scripts/main`, falling back to `~/.local/share/bash-scripts`).
 - **Optional PowerShell modules**: `PSReadLine`, `CompletionPredictor`, and `posh-git` (fallback when `Shmuelie.Git` is not installed).
 - **tmux**: [TPM (`tmux-plugins/tpm`)](https://github.com/tmux-plugins/tpm) installed under `~/.tmux/plugins/tpm` (guarded in `tmux/.tmux.conf` if not yet installed); optional `tmux-tui` on `PATH` or `$HOME/go/bin/tmux-tui` for the `prefix + O` popup.
 - **nano**: `nano/.nanorc` includes syntax definitions from `~/.nano/*.nanorc`. Populate `~/.nano/` using [`scopatz/nanorc`](https://github.com/scopatz/nanorc) or by symlinking system definitions from `/usr/share/nano/*.nanorc`.
