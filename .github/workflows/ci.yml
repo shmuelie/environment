@@ -101,6 +101,24 @@ jobs:
         shell: bash
         run: git config --file git/.gitconfig --list >/dev/null
 
+      - name: Smoke-test install.sh across all Unix packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          ./install.sh --target "$tmp" bash git nano tmux gh htop mc
+          ./install.sh --target "$tmp" bash git nano tmux gh htop mc
+          [ -L "$tmp/.bashrc" ]
+          [ -L "$tmp/.inputrc" ]
+          [ -L "$tmp/.profile" ]
+          [ -L "$tmp/.gitconfig" ]
+          [ -L "$tmp/.nanorc" ]
+          [ -L "$tmp/.tmux.conf" ]
+          [ -L "$tmp/.config/gh/config.yml" ]
+          [ -L "$tmp/.config/htop/htoprc" ]
+          [ -L "$tmp/.config/mc/ini" ]
+
       - name: Verify LF line endings and trailing newlines
         shell: bash
         run: |

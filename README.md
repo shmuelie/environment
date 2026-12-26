@@ -6,21 +6,24 @@ Cross-platform dotfiles, shell profiles, and tool configurations for Linux/WSL a
 
 Unix packages follow a GNU Stow-compatible layout mirroring `$HOME`:
 
-| Directory | Contents | Target |
-| --- | --- | --- |
-| `bash/` | `.bashrc`, `.bash_aliases`, `.bash_exports`, `upgrade.sh` | `$HOME` |
-| `git/` | `.gitconfig`, `.gitattributes` | `$HOME` |
-| `nano/` | `.nanorc` | `$HOME` |
-| `tmux/` | `.tmux.conf` | `$HOME` |
-| `powershell/` | `Microsoft.PowerShell_profile.ps1`, `Microsoft.PowerShell_prompt.ps1`, `Microsoft.PowerShell_PSReadLineConfig.ps1` | `Split-Path $PROFILE -Parent` |
+| Directory | Contents | Target | Notes |
+| --- | --- | --- | --- |
+| `bash/` | `.bashrc`, `.bash_aliases`, `.bash_exports`, `.inputrc`, `.profile`, `upgrade.sh` | `$HOME` | Default Unix package |
+| `git/` | `.gitconfig`, `.gitattributes` | `$HOME` | Default package |
+| `nano/` | `.nanorc` | `$HOME` | Default Unix package |
+| `tmux/` | `.tmux.conf` | `$HOME` | Default Unix package |
+| `gh/` | `.config/gh/config.yml` | `$HOME` | Default Unix package (non-secret CLI prefs; never `hosts.yml`) |
+| `htop/` | `.config/htop/htoprc` | `$HOME` | Opt-in (`htop` rewrites `htoprc` on UI settings changes) |
+| `mc/` | `.config/mc/ini` | `$HOME` | Opt-in (`auto_save_setup=false`) |
+| `powershell/` | `Microsoft.PowerShell_profile.ps1`, `Microsoft.PowerShell_prompt.ps1`, `Microsoft.PowerShell_PSReadLineConfig.ps1` | `Split-Path $PROFILE -Parent` | PowerShell package |
 
 ## Prerequisites & Companion Repositories
 
 - **PowerShell modules** ([`shmuelie/powershell-modules`](https://github.com/shmuelie/powershell-modules)): `Shmuelie.Utilities`, `Shmuelie.Git`, `Shmuelie.DotNet`, and `Shmuelie.VisualStudio` (loaded automatically when installed; the profile falls back gracefully if absent).
-- **Bash tooling** ([`shmuelie/bash-scripts`](https://github.com/shmuelie/bash-scripts)): reusable Bash Git, Copilot, and developer helper scripts.
+- **Bash tooling** ([`shmuelie/bash-scripts`](https://github.com/shmuelie/bash-scripts)): reusable Bash Git, Copilot, and developer helper scripts (sourced automatically by `bash/.bashrc` when cloned under `$SOURCE_REPOS/shmuelie/bash-scripts/main`).
 - **Optional PowerShell modules**: `PSReadLine`, `CompletionPredictor`, and `posh-git` (fallback when `Shmuelie.Git` is not installed).
-- **tmux**: [TPM (`tmux-plugins/tpm`)](https://github.com/tmux-plugins/tpm) installed under `~/.tmux/plugins/tpm`.
-- **nano**: syntax highlighting files under `~/.nano/*.nanorc`.
+- **tmux**: [TPM (`tmux-plugins/tpm`)](https://github.com/tmux-plugins/tpm) installed under `~/.tmux/plugins/tpm` (guarded in `tmux/.tmux.conf` if not yet installed); optional `tmux-tui` on `PATH` or `$HOME/go/bin/tmux-tui` for the `prefix + O` popup.
+- **nano**: `nano/.nanorc` includes syntax definitions from `~/.nano/*.nanorc`. Populate `~/.nano/` using [`scopatz/nanorc`](https://github.com/scopatz/nanorc) or by symlinking system definitions from `/usr/share/nano/*.nanorc`.
 
 ## Installation
 
@@ -29,20 +32,22 @@ Unix packages follow a GNU Stow-compatible layout mirroring `$HOME`:
 Using the included idempotent symlink script (no external tools required):
 
 ```bash
-# Preview planned links
+# Preview planned links for default packages (bash, git, nano, tmux, gh)
 ./install.sh --dry-run
 
-# Link all Unix packages (bash, git, nano, tmux), backing up conflicts
+# Link default Unix packages, backing up conflicts
 ./install.sh --backup
 
-# Link a subset of packages
-./install.sh --backup bash git
+# Also install optional TUI configs (htop, mc)
+./install.sh --backup htop mc
 ```
 
 Or using [GNU Stow](https://www.gnu.org/software/stow/):
 
 ```bash
-stow -t ~ bash git nano tmux
+stow -t ~ bash git nano tmux gh
+# Optional:
+stow -t ~ htop mc
 ```
 
 ### Windows / PowerShell
@@ -62,8 +67,23 @@ stow -t ~ bash git nano tmux
 
 Keep host-specific paths, credentials, and environment variables out of tracked files:
 
+- **Git**: `git/.gitconfig` includes `~/.gitconfig.local`. Put per-machine `[user]` identity there, and run `gh auth setup-git` if you use GitHub CLI for HTTPS git credentials.
+- **Bash**: `bash/.bash_exports` sources `~/.bash_exports.local` when present (for host-specific variables such as `DISPLAY`).
 - **PowerShell**: create an untracked `Microsoft.PowerShell_paths.ps1` beside `$PROFILE` (loaded automatically if present) and set `$env:SOURCE_REPOS` for repository roots.
 - **Local files**: any `*.local` file is git-ignored and skipped by the install scripts.
+
+## Linux Upgrade Script (`bash/upgrade.sh`)
+
+Run `~/upgrade.sh` (or `./bash/upgrade.sh`) to update installed ecosystems (APT, `zfleet`, global `npm`, user `pip3`, `rustup`/`cargo`, Copilot CLI + plugins), `shmuelie/bash-scripts`, and any cloned from-source release worktrees:
+
+```bash
+./bash/upgrade.sh --help
+./bash/upgrade.sh --system-only
+./bash/upgrade.sh --helpers-only
+./bash/upgrade.sh --sources-only [PROJECT]
+```
+
+Optional environment overrides: `SOURCE_REPOS` (default `$HOME/sources/repos`), `COPILOT_UPDATE_CHANNEL` (default stable; e.g. `prerelease`), and `UPGRADE_CMAKE` (default `cmake`).
 
 ## Validation
 
