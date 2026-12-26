@@ -161,8 +161,8 @@ if ($EmitDscConfig) {
     $lines.Add('      Name: environment-dotfiles')
     $lines.Add('      Links:')
     foreach ($mapping in $mappings) {
-        $yamlPath = "'" + ($mapping.Destination -replace "'", "''") + "'"
-        $yamlTarget = "'" + ([System.IO.Path]::GetFullPath($mapping.Source) -replace "'", "''") + "'"
+        $yamlPath = ConvertTo-Json -InputObject ([System.IO.Path]::GetFullPath($mapping.Destination))
+        $yamlTarget = ConvertTo-Json -InputObject ([System.IO.Path]::GetFullPath($mapping.Source))
         $lines.Add("        - Path: $yamlPath")
         $lines.Add("          Target: $yamlTarget")
     }
