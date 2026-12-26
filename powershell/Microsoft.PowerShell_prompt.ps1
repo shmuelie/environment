@@ -26,35 +26,62 @@ function prompt {
         $GLOBAL:LastHistoryItemProcessed = $historyItem.Id
     }
 
-	if (IsElevated) {
+	if (($null -ne (Get-Command -Name Test-IsElevated -ErrorAction Ignore)) -and (Test-IsElevated)) {
 		Write-Host -ForegroundColor Green -NoNewline '^'
 	}
 
     $pathVariables = @()
+    $sessionTitle = if ($null -ne (Get-Command -Name Get-SessionTitle -ErrorAction Ignore)) {
+        Get-SessionTitle
+    } else {
+        "PowerShell $($PSVersionTable.PSVersion)"
+    }
 
-    $isGitRepo = ($null -ne (Get-Module -ListAvailable posh-git)) -and ($null -ne (Get-GitStatus))
+    $gitSummary = $null
+    $gitStatus = $null
+    $isGitRepo = $false
+
+    if ($null -ne (Get-Command -Name Get-GitStatusSummary -ErrorAction Ignore)) {
+        $gitSummary = Get-GitStatusSummary
+        $isGitRepo = ($null -ne $gitSummary) -and $gitSummary.IsGitRepo
+    } elseif (($null -ne (Get-Module -ListAvailable posh-git)) -and ($null -ne (Get-Command -Name Get-GitStatus -ErrorAction Ignore))) {
+        $gitStatus = Get-GitStatus
+        $isGitRepo = $null -ne $gitStatus
+    }
 
     $currentPath = Get-Location | Select-Object -ExpandProperty Path
 
-    # If in a git repo, add it's name as a short hand
+    # If in a git repo, add its name as a shorthand
     if ($isGitRepo) {
-        $gitRepositoryName = Get-RepositoryName
-        $gitWorktreePath = (Get-CurrentWorktree).Path
-
-        # If for whatever reason we fail to get the worktree path, just get the git root
-        if ($null -eq $gitWorktreePath) {
-            $gitWorktreePath = Split-Path (Get-GitStatus).GitDir -Parent
+        if ($null -ne $gitSummary) {
+            $gitRepositoryName = $gitSummary.RepoName
+            $gitWorktreePath = $gitSummary.WorktreePath
+            $gitBranch = $gitSummary.Branch
+        } else {
+            $gitRepositoryName = if ($null -ne (Get-Command -Name Get-RepositoryName -ErrorAction Ignore)) {
+                Get-RepositoryName
+            } else {
+                Split-Path (Split-Path $gitStatus.GitDir -Parent) -Leaf
+            }
+            $gitWorktreePath = if ($null -ne (Get-Command -Name Get-CurrentWorktree -ErrorAction Ignore)) {
+                (Get-CurrentWorktree).Path
+            } else {
+                Split-Path $gitStatus.GitDir -Parent
+            }
+            $gitBranch = $gitStatus.Branch
         }
 
-        $pathVariables += [PSCustomObject]@{
-            Name = $gitRepositoryName
-            Value = $gitWorktreePath
+        if ($gitRepositoryName -and $gitWorktreePath) {
+            $pathVariables += [PSCustomObject]@{
+                Name = $gitRepositoryName
+                Value = $gitWorktreePath
+            }
         }
 
-        $Host.UI.RawUI.WindowTitle = "$((Get-GitStatus).Branch) [$gitRepositoryName] $(GetSessionTitle)"
+        $Host.UI.RawUI.WindowTitle = "$gitBranch [$gitRepositoryName] $sessionTitle"
     }
     else {
-        $Host.UI.RawUI.WindowTitle = GetSessionTitle
+        $Host.UI.RawUI.WindowTitle = $sessionTitle
     }
 
     $pathVariables += [PSCustomObject]@{
@@ -76,10 +103,13 @@ function prompt {
 
     Write-Host -ForegroundColor DarkBlue -NoNewline $currentPath
 
-	if ($isGitRepo -and
-        ($null -ne (Get-Command git -ErrorAction SilentlyContinue)) -and
-        ($null -ne (Get-Command Write-VcsStatus -ErrorAction SilentlyContinue))) {
-		Write-Host -NoNewline (Write-VcsStatus)
+	if ($isGitRepo) {
+        if (($null -ne $gitSummary) -and ($null -ne (Get-Command -Name Format-GitStatusSegment -ErrorAction Ignore))) {
+            Write-Host -NoNewline " $(Format-GitStatusSegment -Status $gitSummary)"
+        } elseif (($null -ne (Get-Command -Name git -ErrorAction Ignore)) -and
+            ($null -ne (Get-Command -Name Write-VcsStatus -ErrorAction Ignore))) {
+            Write-Host -NoNewline (Write-VcsStatus)
+        }
 	}
     if ($Host.UI.RawUI.CursorPosition.X -ge ($Host.UI.RawUI.BufferSize.Width / 2)) {
         Write-Host -ForegroundColor Yellow ' ⏎'
