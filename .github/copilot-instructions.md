@@ -5,10 +5,12 @@ Personal cross-platform environment dotfiles and shell startup configurations (L
 ## Architecture
 
 ### GNU Stow-Compatible Unix Packages
-- `bash/`: `.bashrc`, `.bash_aliases`, `.bash_exports`, and `upgrade.sh`. `bash/.bashrc` guards on interactive shells (`case $- in *i*)`), auto-attaches or creates a per-user `tmux` session when outside `$TMUX` and `$vscode`, configures prompt/completion, and sources `~/.bash_aliases` and `~/.bash_exports`.
-- `git/`: user-level `.gitconfig` and `.gitattributes` (paired with `core.attributesfile = ~/.gitattributes` and `core.editor = nano`). Distinct from repo-root `.gitattributes`, which governs this repository's own line endings.
+- `bash/`: `.bashrc`, `.bash_aliases`, `.bash_exports`, `.inputrc`, `.profile` (POSIX `sh`-compatible), and `upgrade.sh`. `bash/.bashrc` guards on interactive shells (`case $- in *i*)`), TTY-checks `exec tmux`, normalizes `TERM=tmux-256color`, clears OSC 9;4 progress bars via an idempotent `PROMPT_COMMAND` hook, and conditionally sources `~/.bash_aliases`, `~/.bash_exports` (which loads `~/.bash_exports.local`), Cargo, NVM, and `shmuelie/bash-scripts` via `SOURCE_REPOS`.
+- `git/`: user-level `.gitconfig` (with `[include] path = ~/.gitconfig.local`) and `.gitattributes`. Distinct from repo-root `.gitattributes`, which governs this repository's own line endings.
 - `nano/`: `.nanorc` (expects syntax definitions under `~/.nano/*.nanorc`).
-- `tmux/`: `.tmux.conf` targeting `/bin/bash` with `tpm` (`~/.tmux/plugins/tpm/tpm`).
+- `tmux/`: `.tmux.conf` targeting `/bin/bash` with `tmux-256color`, single-quoted `RGB`/`Smulx`/`progressbar` overrides, OSC 9;4 tab progress indicators, portable `tmux-tui` popup, and guarded `tpm`.
+- `gh/`: `.config/gh/config.yml` (default Unix package; non-secret CLI defaults only — never track `hosts.yml`).
+- `htop/` and `mc/`: opt-in TUI packages (`.config/htop/htoprc`, `.config/mc/ini` with `auto_save_setup=false`).
 
 ### PowerShell Environment (`powershell/`)
 - `powershell/Microsoft.PowerShell_profile.ps1` is the profile entry point:
@@ -19,7 +21,7 @@ Personal cross-platform environment dotfiles and shell startup configurations (L
 - `powershell/Microsoft.PowerShell_prompt.ps1` caches optional command availability at load time, uses `Get-GitStatusSummary` + `Format-GitStatusSegment` from `Shmuelie.Git` (falling back to `posh-git` if present), suppresses `WindowTitle` updates when `$env:COPILOT_CLI` is set, and skips VCS status output inside `$env:TMUX`.
 
 ### Installation & Bootstrap
-- `install.sh` idempotently symlinks `bash/`, `git/`, `nano/`, and `tmux/` into `$HOME` (matching `stow -t ~ bash git nano tmux`) with `--dry-run` and `--backup`.
+- `install.sh` idempotently symlinks default Unix packages (`bash`, `git`, `nano`, `tmux`, `gh`) and optional packages (`htop`, `mc`) into `$HOME` (matching `stow -t ~ ...`) with `--target`, `--dry-run`, and `--backup`.
 - `install.ps1` uses `[CmdletBinding(SupportsShouldProcess)]` (`-WhatIf`/`-Confirm`, `-Copy`, `-Backup`) to link or copy `powershell/` into `$PROFILE`'s directory and `git/` into `$HOME`.
 
 ### Relationship to Sibling Repositories
@@ -36,6 +38,6 @@ Personal cross-platform environment dotfiles and shell startup configurations (L
 ## Validation
 
 Run the same checks enforced by `.github/workflows/ci.yml`:
-- Bash syntax & lint: `bash -n bash/.bashrc bash/.bash_aliases bash/.bash_exports bash/upgrade.sh install.sh && shellcheck -s bash bash/.bashrc bash/.bash_aliases bash/.bash_exports bash/upgrade.sh install.sh`
+- Bash/sh syntax & lint: `bash -n bash/.bashrc bash/.bash_aliases bash/.bash_exports bash/upgrade.sh install.sh && shellcheck -s bash bash/.bashrc bash/.bash_aliases bash/.bash_exports bash/upgrade.sh install.sh && sh -n bash/.profile && shellcheck -s sh bash/.profile`
 - PowerShell parse & lint: `Invoke-ScriptAnalyzer -Path powershell -Recurse -Severity Error, Warning` and `Invoke-ScriptAnalyzer -Path install.ps1 -Severity Error, Warning`
 - Git config syntax: `git config --file git/.gitconfig --list`

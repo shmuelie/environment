@@ -39,3 +39,5 @@
 	defaultBranch = main
 [push]
 	autosetupremote = true
+[include]
+	path = ~/.gitconfig.local

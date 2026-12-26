@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-DEFAULT_PACKAGES=(bash git nano tmux)
+DEFAULT_PACKAGES=(bash git nano tmux gh)
 
 usage() {
     cat <<'EOF'
@@ -16,8 +16,11 @@ Options:
   --backup       Back up conflicting existing files before replacing with symlinks
   -h, --help     Show this help message
 
-Packages (default: bash git nano tmux):
-  bash, git, nano, tmux
+Default packages:
+  bash, git, nano, tmux, gh
+
+Optional packages (pass explicitly to install):
+  htop, mc
 EOF
 }
 
@@ -132,9 +135,9 @@ main() {
 
     for pkg in "${packages[@]}"; do
         case "$pkg" in
-            bash|git|nano|tmux) ;;
+            bash|git|nano|tmux|gh|htop|mc) ;;
             *)
-                printf 'Unsupported Unix package: %s (expected one of: bash git nano tmux)\n' "$pkg" >&2
+                printf 'Unsupported Unix package: %s (expected one of: bash git nano tmux gh htop mc)\n' "$pkg" >&2
                 return 2
                 ;;
         esac
