@@ -17,7 +17,7 @@ function Test-Interactive {
             return $false
         }
     } catch {
-        # Ignore environments without an attached Console class
+        Write-Verbose "Console input redirection check unavailable: $_"
     }
     return $true
 }

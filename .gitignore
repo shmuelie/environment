@@ -1,0 +1,14 @@
+# Local machine-specific overrides
+*.local
+powershell/Microsoft.PowerShell_paths.ps1
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor swap and backup files
+*.swp
+*.swo
+*~
+*.bak

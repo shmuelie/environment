@@ -9,6 +9,8 @@ $script:PromptLastHistoryId = 0
 
 # Prints last command length if greater than 3 seconds and then bash-styled prompt
 function prompt {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Prompt functions intentionally write colored segments directly to the host.')]
+    param()
     $historyItem = Get-History -Count 1
 
     if ($historyItem -and ($script:PromptLastHistoryId -lt $historyItem.Id)) {
