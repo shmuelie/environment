@@ -74,16 +74,21 @@ if (Test-Path -LiteralPath $localPathsScript) {
     . $localPathsScript
 }
 
-# Enable VS environment (via Shmuelie.VisualStudio)
-if ($null -ne (Get-Command -Name Set-VS2022 -ErrorAction Ignore)) {
-    Set-VS2022 -Architecture amd64 -HostArchitecture amd64
-    if (($null -ne (Get-Command -Name New-GlobalConstant -ErrorAction Ignore)) -and
-        $env:INCLUDE -and
-        -not (Get-Variable -Name 'CppSdkIncludes' -Scope Global -ErrorAction Ignore)) {
-        $sdkIncludes = @($env:INCLUDE -split [regex]::Escape($pathSep) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Resolve-Path)
-        if ($sdkIncludes.Count -gt 0) {
-            New-GlobalConstant -Name 'CppSdkIncludes' -Value $sdkIncludes
+# Enable VS environment on Windows when installed (via Shmuelie.VisualStudio)
+$isWindowsHost = ($PSVersionTable.PSVersion.Major -le 5) -or $IsWindows
+if ($isWindowsHost -and ($null -ne (Get-Command -Name Set-VS2022 -ErrorAction Ignore))) {
+    try {
+        Set-VS2022 -Architecture amd64 -HostArchitecture amd64
+        if (($null -ne (Get-Command -Name New-GlobalConstant -ErrorAction Ignore)) -and
+            $env:INCLUDE -and
+            -not (Get-Variable -Name 'CppSdkIncludes' -Scope Global -ErrorAction Ignore)) {
+            $sdkIncludes = @($env:INCLUDE -split [regex]::Escape($pathSep) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Resolve-Path)
+            if ($sdkIncludes.Count -gt 0) {
+                New-GlobalConstant -Name 'CppSdkIncludes' -Value $sdkIncludes
+            }
         }
+    } catch {
+        Write-Verbose "Visual Studio 2022 environment unavailable: $_"
     }
 }
 

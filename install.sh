@@ -28,7 +28,7 @@ link_file() {
     dst_dir=$(dirname -- "$dst")
 
     if [ -L "$dst" ]; then
-        current_target=$(readlink -- "$dst")
+        current_target=$(readlink -- "$dst") || return 1
         if [ "$current_target" = "$src" ]; then
             printf '  [ok]     %s -> %s\n' "$dst" "$src"
             return 0
@@ -44,7 +44,7 @@ link_file() {
         if [ "$dry_run" -eq 1 ]; then
             printf '  [dry-run] mv %s -> %s\n' "$dst" "$backup_path"
         else
-            mv -- "$dst" "$backup_path"
+            mv -- "$dst" "$backup_path" || return 1
             printf '  [backup] %s -> %s\n' "$dst" "$backup_path"
         fi
     fi
@@ -52,8 +52,8 @@ link_file() {
     if [ "$dry_run" -eq 1 ]; then
         printf '  [dry-run] ln -s %s -> %s\n' "$src" "$dst"
     else
-        mkdir -p -- "$dst_dir"
-        ln -s -- "$src" "$dst"
+        mkdir -p -- "$dst_dir" || return 1
+        ln -s -- "$src" "$dst" || return 1
         printf '  [link]   %s -> %s\n' "$dst" "$src"
     fi
 }
