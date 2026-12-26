@@ -37,10 +37,12 @@ if (-not (Get-Variable -Name 'PSUserRoot' -Scope Global -ErrorAction Ignore)) {
     New-Variable -Name 'PSUserRoot' -Value $profileRoot -Option Constant,AllScope -Scope Global
 }
 
-# Import Shmuelie PowerShell modules when installed (see shmuelie/powershell-modules)
-foreach ($moduleName in @('Shmuelie.Utilities', 'Shmuelie.Git', 'Shmuelie.DotNet', 'Shmuelie.VisualStudio')) {
-    if ($null -eq (Get-Module -Name $moduleName) -and $null -ne (Get-Module -ListAvailable -Name $moduleName)) {
-        Import-Module -Name $moduleName -ErrorAction Ignore
+# Import Shmuelie PowerShell modules on PowerShell 7.4+ Core when installed (see shmuelie/powershell-modules)
+if (($PSVersionTable.PSEdition -eq 'Core') -and ($PSVersionTable.PSVersion -ge [version]'7.4')) {
+    foreach ($moduleName in @('Shmuelie.Utilities', 'Shmuelie.Git', 'Shmuelie.DotNet', 'Shmuelie.VisualStudio', 'Shmuelie.Dsc')) {
+        if ($null -eq (Get-Module -Name $moduleName) -and $null -ne (Get-Module -ListAvailable -Name $moduleName)) {
+            Import-Module -Name $moduleName -ErrorAction Ignore
+        }
     }
 }
 
@@ -74,21 +76,39 @@ if (Test-Path -LiteralPath $localPathsScript) {
     . $localPathsScript
 }
 
-# Enable VS environment on Windows when installed (via Shmuelie.VisualStudio)
+# Enable VS environment on Windows when installed (via Shmuelie.VisualStudio),
+# honoring Start-DevShell handoff variables (VSDEV_VERSION, VSDEV_CHANNEL, VSDEV_ARCH, VSDEV_HOSTARCH).
 $isWindowsHost = ($PSVersionTable.PSVersion.Major -le 5) -or $IsWindows
-if ($isWindowsHost -and ($null -ne (Get-Command -Name Set-VS2022 -ErrorAction Ignore))) {
+if ($isWindowsHost -and ($null -ne (Get-Module -Name 'Shmuelie.VisualStudio'))) {
     try {
-        Set-VS2022 -Architecture amd64 -HostArchitecture amd64
-        if (($null -ne (Get-Command -Name New-GlobalConstant -ErrorAction Ignore)) -and
-            $env:INCLUDE -and
-            -not (Get-Variable -Name 'CppSdkIncludes' -Scope Global -ErrorAction Ignore)) {
-            $sdkIncludes = @($env:INCLUDE -split [regex]::Escape($pathSep) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Resolve-Path)
-            if ($sdkIncludes.Count -gt 0) {
-                New-GlobalConstant -Name 'CppSdkIncludes' -Value $sdkIncludes
+        $vsYear = if ($env:VSDEV_VERSION) {
+            "$($env:VSDEV_VERSION)"
+        } elseif ($null -ne (Get-Command -Name 'Shmuelie.VisualStudio\Get-InstalledVsVersion' -ErrorAction Ignore)) {
+            $installedYears = @(Shmuelie.VisualStudio\Get-InstalledVsVersion)
+            if ($installedYears.Count -gt 0) {
+                "$($installedYears[-1])"
+            }
+        }
+
+        if ($vsYear -in @('2017', '2019', '2022', '2026')) {
+            $vsCmdName = "Shmuelie.VisualStudio\Set-VS$vsYear"
+            if ($null -ne (Get-Command -Name $vsCmdName -ErrorAction Ignore)) {
+                $vsArch = if ($env:VSDEV_ARCH) { $env:VSDEV_ARCH } else { 'amd64' }
+                $vsHostArch = if ($env:VSDEV_HOSTARCH) { $env:VSDEV_HOSTARCH } else { 'amd64' }
+                # Leave -Channel unbound so Set-VS<year> honors VSDEV_CHANNEL when set
+                & $vsCmdName -Architecture $vsArch -HostArchitecture $vsHostArch
+                if (($null -ne (Get-Command -Name New-GlobalConstant -ErrorAction Ignore)) -and
+                    $env:INCLUDE -and
+                    -not (Get-Variable -Name 'CppSdkIncludes' -Scope Global -ErrorAction Ignore)) {
+                    $sdkIncludes = @($env:INCLUDE -split [regex]::Escape($pathSep) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Resolve-Path)
+                    if ($sdkIncludes.Count -gt 0) {
+                        New-GlobalConstant -Name 'CppSdkIncludes' -Value $sdkIncludes
+                    }
+                }
             }
         }
     } catch {
-        Write-Verbose "Visual Studio 2022 environment unavailable: $_"
+        Write-Verbose "Visual Studio environment unavailable: $_"
     }
 }
 
