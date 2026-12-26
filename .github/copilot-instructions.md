@@ -16,8 +16,8 @@ Personal cross-platform environment dotfiles and shell startup configurations (L
 - `powershell/Microsoft.PowerShell_profile.ps1` is the profile entry point:
   1. Exits early when `Test-Interactive` is false (checks `[Environment]::UserInteractive`, `-NonI*`, and `[Console]::IsInputRedirected`).
   2. Ensures `PSReadLine` is loaded and defines the reload-safe global constant `$PSUserRoot`.
-  3. Conditionally imports installed modules from `shmuelie/powershell-modules` (`Shmuelie.Utilities`, `Shmuelie.Git`, `Shmuelie.DotNet`, `Shmuelie.VisualStudio`).
-  4. Dot-sources `Microsoft.PowerShell_PSReadLineConfig.ps1`, initializes path constants from `$env:SOURCE_REPOS` (`$repos`, `$shmuelie`, `$Paths`), optionally loads untracked `Microsoft.PowerShell_paths.ps1`, initializes VS 2022 (`Set-VS2022`) and optional completions (`chocolateyProfile.psm1`, `posh-vcpkg`), and loads `Microsoft.PowerShell_prompt.ps1`.
+  3. On PowerShell 7.4+ Core, conditionally imports installed modules from `shmuelie/powershell-modules` (`Shmuelie.Utilities`, `Shmuelie.Git`, `Shmuelie.DotNet`, `Shmuelie.VisualStudio`, `Shmuelie.Dsc`).
+  4. Dot-sources `Microsoft.PowerShell_PSReadLineConfig.ps1`, initializes path constants from `$env:SOURCE_REPOS` (`$repos`, `$shmuelie`, `$Paths`), optionally loads untracked `Microsoft.PowerShell_paths.ps1`, initializes Visual Studio via `Shmuelie.VisualStudio\Set-VS<year>` honoring `Start-DevShell` handoff variables (`VSDEV_VERSION`, `VSDEV_CHANNEL`, `VSDEV_ARCH`, `VSDEV_HOSTARCH`), loads optional completions (`chocolateyProfile.psm1`, `posh-vcpkg`), and loads `Microsoft.PowerShell_prompt.ps1`.
 - `powershell/Microsoft.PowerShell_prompt.ps1` caches optional command availability at load time, uses `Get-GitStatusSummary` + `Format-GitStatusSegment` from `Shmuelie.Git` (falling back to `posh-git` if present), suppresses `WindowTitle` updates when `$env:COPILOT_CLI` is set, and skips VCS status output inside `$env:TMUX`.
 
 ### Installation & Bootstrap
