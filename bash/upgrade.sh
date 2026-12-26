@@ -278,36 +278,62 @@ run_nano_autogen() (
 )
 
 prepare_sasquatch_source() {
+    local mode="${1:-update}"
     local tree=squashfs4.3 staging="" patch_file="$PWD/patches/patch0.txt"
+    local patch_hash="" recorded_hash="" backup=""
     [ -f squashfs4.3.tar.gz ] || {
         source_error "Sasquatch configuration requires the preserved squashfs4.3.tar.gz"
         return 1
     }
-    if [ ! -e "$tree" ] && [ ! -L "$tree" ]; then
-        [ -f "$patch_file" ] || { source_error "Missing Sasquatch patch: $patch_file"; return 1; }
-        staging=$(mktemp -d "$PWD/.sasquatch-configure.XXXXXX") || return
-        tree="$staging/squashfs4.3"
-        if ! tar -xzf squashfs4.3.tar.gz -C "$staging" --keep-old-files --no-same-owner ||
-           ! (cd -- "$tree" && patch --batch --forward -p0 < "$patch_file"); then
-            source_error "Sasquatch preparation failed; inspect $staging"
+    [ -f "$patch_file" ] || { source_error "Missing Sasquatch patch: $patch_file"; return 1; }
+    patch_hash=$(sha256sum -- "$patch_file" | awk '{print $1}') || return
+
+    if [ -d "$tree" ] && [ -f "$tree/.upgrade-patch-sha256" ]; then
+        IFS= read -r recorded_hash < "$tree/.upgrade-patch-sha256" || recorded_hash=""
+    fi
+
+    if [ -e "$tree" ] || [ -L "$tree" ]; then
+        if [ "$recorded_hash" = "$patch_hash" ] &&
+           [ -f "$tree/squashfs-tools/Makefile" ] && [ -f "$tree/squashfs-tools/unsquashfs.c" ]; then
+            printf '  Using the provisioned, patched squashfs4.3 tree; patch matches current revision.\n'
+            return 0
+        fi
+        if [ "$mode" = configure ]; then
+            if [ -f "$tree/squashfs-tools/Makefile" ] && [ -f "$tree/squashfs-tools/unsquashfs.c" ]; then
+                printf '  Using the provisioned squashfs4.3 tree; existing contents were not changed.\n'
+                return 0
+            fi
+            source_error "Incomplete Sasquatch source tree: $tree (existing contents were not replaced)"
             return 1
         fi
     fi
-    if [ ! -f "$tree/squashfs-tools/Makefile" ] || [ ! -f "$tree/squashfs-tools/unsquashfs.c" ]; then
-        source_error "Incomplete Sasquatch source tree: $tree (existing contents were not replaced)"
+
+    staging=$(mktemp -d "$PWD/.sasquatch-configure.XXXXXX") || return
+    tree="$staging/squashfs4.3"
+    if ! tar -xzf squashfs4.3.tar.gz -C "$staging" --keep-old-files --no-same-owner ||
+       ! (cd -- "$tree" && patch --batch --forward -p0 < "$patch_file"); then
+        source_error "Sasquatch preparation failed; inspect $staging"
         return 1
     fi
-    if [ -n "$staging" ]; then
-        mv --no-clobber --no-target-directory -- "$tree" squashfs4.3 || return
-        if [ -e "$tree" ] || [ -L "$tree" ]; then
-            source_error "Sasquatch destination appeared during preparation; preserved staging at $staging"
+    if [ ! -f "$tree/squashfs-tools/Makefile" ] || [ ! -f "$tree/squashfs-tools/unsquashfs.c" ]; then
+        source_error "Incomplete Sasquatch source tree: $tree"
+        return 1
+    fi
+    printf '%s\n' "$patch_hash" > "$tree/.upgrade-patch-sha256" || return
+
+    if [ -e squashfs4.3 ] || [ -L squashfs4.3 ]; then
+        backup="squashfs4.3.prev.$$"
+        mv --no-clobber --no-target-directory -- squashfs4.3 "$backup" || return
+        if ! mv --no-clobber --no-target-directory -- "$tree" squashfs4.3; then
+            mv --no-clobber --no-target-directory -- "$backup" squashfs4.3 || true
             return 1
         fi
-        rmdir -- "$staging" || return
-        printf '  Prepared squashfs4.3 from the preserved archive and local patch.\n'
+        rm -rf -- "$backup"
     else
-        printf '  Using the provisioned, patched squashfs4.3 tree; existing contents were not changed.\n'
+        mv --no-clobber --no-target-directory -- "$tree" squashfs4.3 || return
     fi
+    rmdir -- "$staging" || return
+    printf '  Prepared squashfs4.3 from the preserved archive and current local patch.\n'
 }
 
 configure_source() {
@@ -343,7 +369,7 @@ configure_source() {
             source_cmake "${cmake_args[@]}"
             ;;
         valkyrie) qmake ;;
-        sasquatch) prepare_sasquatch_source ;;
+        sasquatch) prepare_sasquatch_source "$mode" ;;
     esac
 }
 
@@ -759,22 +785,23 @@ for p in json.load(sys.stdin):
     fi
 
     if command -v cargo >/dev/null 2>&1; then
-        local cargo_bins
-        cargo_bins=$(cargo install --list 2>/dev/null | awk '/^[a-z]/ { print $1 }') || cargo_bins=""
-        if [ -n "$cargo_bins" ]; then
+        if command -v cargo-install-update >/dev/null 2>&1; then
             section "Updating cargo-installed binaries"
-            printf '%s\n' "$cargo_bins" | xargs -r cargo install -q || return
+            cargo install-update -a || return
+        else
+            local cargo_bins
+            cargo_bins=$(cargo install --list 2>/dev/null | awk 'NF == 2 && $1 ~ /^[a-zA-Z0-9_-]+$/ && $2 ~ /^v[0-9].*:$/ { print $1 }') || cargo_bins=""
+            if [ -n "$cargo_bins" ]; then
+                section "Updating cargo-installed crates.io binaries"
+                printf '%s\n' "$cargo_bins" | xargs -r cargo install -q || return
+            fi
         fi
     fi
 
     if command -v copilot >/dev/null 2>&1; then
         section "Updating Copilot CLI"
-        copilot_channel="${COPILOT_UPDATE_CHANNEL:-}"
-        if [ -n "$copilot_channel" ] && [ "$copilot_channel" != "stable" ]; then
-            copilot update "$copilot_channel" || return
-        else
-            copilot update || return
-        fi
+        copilot_channel="${COPILOT_UPDATE_CHANNEL:-stable}"
+        copilot update "$copilot_channel" || return
         if [ -d "$HOME/.copilot/installed-plugins" ]; then
             section "Updating Copilot plugins"
             copilot plugin update --all >/dev/null || return
