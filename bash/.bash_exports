@@ -1,4 +1,23 @@
-export PATH=$PATH:$HOME/dotnet:$HOME/.dotnet/tools
-export DOTNET_ROOT=$HOME/dotnet
-#export DISPLAY=
 export EDITOR=nano
+export LESS='-R'
+export SOURCE_REPOS="${SOURCE_REPOS:-$HOME/sources/repos}"
+
+if [ -d "$HOME/dotnet" ]; then
+    export DOTNET_ROOT="$HOME/dotnet"
+    case ":$PATH:" in
+        *":$DOTNET_ROOT:"*) ;;
+        *) export PATH="$PATH:$DOTNET_ROOT" ;;
+    esac
+fi
+
+if [ -d "$HOME/.dotnet/tools" ]; then
+    case ":$PATH:" in
+        *":$HOME/.dotnet/tools:"*) ;;
+        *) export PATH="$PATH:$HOME/.dotnet/tools" ;;
+    esac
+fi
+
+if [ -f "$HOME/.bash_exports.local" ]; then
+    # shellcheck source=/dev/null
+    . "$HOME/.bash_exports.local"
+fi
