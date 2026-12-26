@@ -1,42 +1,41 @@
 [fetch]
-prune = true
+	prune = true
 [diff]
-noprefix = false
+	noprefix = false
 [difftool]
-prompt = true
+	prompt = true
 [merge]
-renamelimit = 5000
+	renamelimit = 5000
 [mergetool]
-prompt = true
+	prompt = true
 [alias]
-agc = gc --aggressive
-branch-details = branch -vv
-clean-all = clean -fdx
-clean-branches = remote prune origin
-fast-forward = merge --ff-only @{upstream}
-fetch-all = fetch --all --jobs=8 --recurse-submodules --progress
-force-pull = reset --hard @{upstream}
-stash-all = stash push -u
-status-all = status --ignored
-sync-submodules = submodule update --init --recursive
-tag-details = show-ref --tags -d
+	agc = gc --aggressive
+	branch-details = branch -vv
+	clean-all = clean -fdx
+	clean-branches = remote prune origin
+	fast-forward = merge --ff-only @{upstream}
+	fetch-all = fetch --all --jobs=8 --recurse-submodules --progress
+	force-pull = reset --hard @{upstream}
+	stash-all = stash push -u
+	status-all = status --ignored
+	sync-submodules = submodule update --init --recursive
+	tag-details = show-ref --tags -d
 [core]
-editor = nano
-symlinks = true
-longpaths = true
-longpath = true
-attributesfile = ~/.gitattributes
-pager = less
+	editor = nano
+	symlinks = true
+	longpaths = true
+	attributesfile = ~/.gitattributes
+	pager = less
 [filter "lfs"]
-clean = git-lfs clean -- %f
-smudge = git-lfs smudge -- %f
-process = git-lfs filter-process
-required = true
+	clean = git-lfs clean -- %f
+	smudge = git-lfs smudge -- %f
+	process = git-lfs filter-process
+	required = true
 [pack]
-useSparse = true
+	useSparse = true
 [pull]
-rebase = false
+	rebase = false
 [init]
-defaultBranch = main
+	defaultBranch = main
 [push]
-autosetupremote = true
+	autosetupremote = true
