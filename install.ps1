@@ -19,6 +19,9 @@
     Back up conflicting existing files with a timestamped .bak suffix before
     replacing them. Without -Backup, conflicting files are reported as errors
     and left untouched.
+.PARAMETER EmitDscConfig
+    Emit a resolved DSC v3 YAML document (Shmuelie.Dsc/SymbolicLinkList) to
+    stdout for the selected packages without modifying the filesystem.
 .EXAMPLE
     ./install.ps1 -WhatIf
     Preview all link operations without modifying the filesystem.
@@ -28,6 +31,9 @@
 .EXAMPLE
     ./install.ps1 -Packages powershell -Copy
     Copy PowerShell profile files without requiring symlink privileges.
+.EXAMPLE
+    ./install.ps1 -EmitDscConfig > dotfiles.dsc.yaml
+    Generate a DSC v3 configuration for dotfile symlinks targeting $PROFILE and $HOME.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -42,7 +48,9 @@ param(
 
     [switch]$Copy,
 
-    [switch]$Backup
+    [switch]$Backup,
+
+    [switch]$EmitDscConfig
 )
 
 Set-StrictMode -Version Latest
@@ -141,6 +149,25 @@ if ($Packages -contains 'git') {
             Destination = Join-Path -Path $HomeDir -ChildPath $file.Name
         }
     }
+}
+
+if ($EmitDscConfig) {
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $lines.Add('$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json')
+    $lines.Add('resources:')
+    $lines.Add('  - name: Symlink environment dotfiles')
+    $lines.Add('    type: Shmuelie.Dsc/SymbolicLinkList')
+    $lines.Add('    properties:')
+    $lines.Add('      Name: environment-dotfiles')
+    $lines.Add('      Links:')
+    foreach ($mapping in $mappings) {
+        $yamlPath = ConvertTo-Json -InputObject ([System.IO.Path]::GetFullPath($mapping.Destination))
+        $yamlTarget = ConvertTo-Json -InputObject ([System.IO.Path]::GetFullPath($mapping.Source))
+        $lines.Add("        - Path: $yamlPath")
+        $lines.Add("          Target: $yamlTarget")
+    }
+    Write-Output ($lines -join "`n")
+    exit 0
 }
 
 $allSucceeded = $true

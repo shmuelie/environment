@@ -157,6 +157,55 @@ jobs:
           trap 'rm -rf "$tmp"' EXIT
           ./install.sh --emit-dev-setup --target "$tmp" bash git nano tmux gh htop mc | validate_v1
 
+      - name: Validate DSC v3 YAML configs and parity with dev-setup.json
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, subprocess, sys
+          try:
+              import yaml
+          except ImportError:
+              subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "pyyaml"])
+              import yaml
+
+          with open("dev-setup.json", "r", encoding="utf-8") as f:
+              dev_setup = json.load(f)
+          with open("dsc/dev-setup.dsc.yaml", "r", encoding="utf-8") as f:
+              dsc_setup = yaml.safe_load(f)
+          with open("dsc/modules.dsc.yaml", "r", encoding="utf-8") as f:
+              dsc_modules = yaml.safe_load(f)
+
+          expected_schema = "https://aka.ms/dsc/schemas/v3/bundled/config/document.json"
+          for name, doc in [("dsc/dev-setup.dsc.yaml", dsc_setup), ("dsc/modules.dsc.yaml", dsc_modules)]:
+              assert doc.get("$schema") == expected_schema, f"{name}: unexpected $schema"
+              assert isinstance(doc.get("resources"), list) and len(doc["resources"]) > 0, f"{name}: missing resources"
+
+          # Verify 1:1 parity between dev-setup.json and dsc/dev-setup.dsc.yaml
+          json_markets = {(r["name"], r["repository"]) for r in dev_setup["resources"] if r["type"] == "copilotMarketplace"}
+          json_plugins = {r["source"] for r in dev_setup["resources"] if r["type"] == "copilotPlugin"}
+          json_uv = {r["name"] for r in dev_setup["resources"] if r["type"] == "uvTool"}
+
+          dsc_markets = {(r["properties"]["Name"], r["properties"]["Repository"]) for r in dsc_setup["resources"] if r["type"] == "Shmuelie.Dsc/CopilotMarketplace"}
+          dsc_plugins = {r["properties"]["Source"] for r in dsc_setup["resources"] if r["type"] == "Shmuelie.Dsc/CopilotPlugin"}
+          dsc_uv = {t for r in dsc_setup["resources"] if r["type"] == "Shmuelie.Dsc/UvToolList" for t in r["properties"]["Tools"]}
+
+          assert json_markets == dsc_markets, f"Marketplace mismatch: {json_markets ^ dsc_markets}"
+          assert json_plugins == dsc_plugins, f"Plugin mismatch: {json_plugins ^ dsc_plugins}"
+          assert json_uv == dsc_uv, f"uvTool mismatch: {json_uv ^ dsc_uv}"
+
+          # Verify install.ps1 -EmitDscConfig emits valid DSC v3 YAML
+          emitted = subprocess.check_output(
+              ["pwsh", "-NoProfile", "-File", "./install.ps1", "-EmitDscConfig", "-HomeDir", "/tmp/h", "-ProfileDir", "/tmp/p"],
+              text=True,
+          )
+          emitted_doc = yaml.safe_load(emitted)
+          assert emitted_doc.get("$schema") == expected_schema
+          res = emitted_doc["resources"][0]
+          assert res["type"] == "Shmuelie.Dsc/SymbolicLinkList"
+          assert len(res["properties"]["Links"]) == 5
+          print("DSC v3 YAML configs, dev-setup.json parity, and install.ps1 -EmitDscConfig OK")
+          PY
+
       - name: Verify LF line endings and trailing newlines
         shell: bash
         run: |

@@ -23,7 +23,8 @@ Personal cross-platform environment dotfiles and shell startup configurations (L
 ### Installation & Bootstrap
 - `install.sh` idempotently symlinks default Unix packages (`bash`, `git`, `nano`, `tmux`, `gh`) and optional packages (`htop`, `mc`) into `$HOME` (matching `stow -t ~ ...`) with `--target`, `--dry-run`, and `--backup`, plus `--emit-dev-setup` to emit a resolved v1 `dev-setup` JSON combining `dev-setup.json` with literal dotfile symlink resources.
 - `dev-setup.json` declares portable v1 resources (`copilotMarketplace`, `copilotPlugin`, `uvTool`) for `shmuelie/bash-scripts`'s `dev-setup check|apply` (no literal host paths).
-- `install.ps1` uses `[CmdletBinding(SupportsShouldProcess)]` (`-WhatIf`/`-Confirm`, `-Copy`, `-Backup`) to link or copy `powershell/` into `$PROFILE`'s directory and `git/` into `$HOME`.
+- `dsc/dev-setup.dsc.yaml` (zero-arg) and `dsc/modules.dsc.yaml` (parameterized `modulePath`) provide matching `Shmuelie.Dsc` v3 configurations; CI enforces 1:1 parity between `dev-setup.json` and `dsc/dev-setup.dsc.yaml`.
+- `install.ps1` uses `[CmdletBinding(SupportsShouldProcess)]` (`-WhatIf`/`-Confirm`, `-Copy`, `-Backup`) to link or copy `powershell/` into `$PROFILE`'s directory and `git/` into `$HOME`, plus `-EmitDscConfig` to emit a resolved `Shmuelie.Dsc/SymbolicLinkList` YAML document.
 
 ### Relationship to Sibling Repositories
 - Reusable CLI and module suites live in `shmuelie/bash-scripts` and `shmuelie/powershell-modules`. Keep this repository focused on dotfiles, shell startup wiring, prompts, and bootstrap scripts rather than duplicating general-purpose helper libraries.

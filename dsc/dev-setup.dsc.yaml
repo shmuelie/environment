@@ -1,0 +1,156 @@
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: Register awesome-copilot marketplace
+    type: Shmuelie.Dsc/CopilotMarketplace
+    properties:
+      Name: awesome-copilot
+      Repository: github/awesome-copilot
+
+  - name: Register copilot-plugins marketplace
+    type: Shmuelie.Dsc/CopilotMarketplace
+    properties:
+      Name: copilot-plugins
+      Repository: github/copilot-plugins
+
+  - name: Register shmuelie-skills marketplace
+    type: Shmuelie.Dsc/CopilotMarketplace
+    properties:
+      Name: shmuelie-skills
+      Repository: shmuelie/shmuelie-skills
+
+  - name: Install awesome-copilot plugin
+    type: Shmuelie.Dsc/CopilotPlugin
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc/CopilotMarketplace', 'Register awesome-copilot marketplace')]"
+    properties:
+      Source: awesome-copilot@awesome-copilot
+
+  - name: Install project-documenter plugin
+    type: Shmuelie.Dsc/CopilotPlugin
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc/CopilotMarketplace', 'Register awesome-copilot marketplace')]"
+    properties:
+      Source: project-documenter@awesome-copilot
+
+  - name: Install rhost plugin
+    type: Shmuelie.Dsc/CopilotPlugin
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc/CopilotMarketplace', 'Register awesome-copilot marketplace')]"
+    properties:
+      Source: rhost@awesome-copilot
+
+  - name: Install cpp-language-server plugin
+    type: Shmuelie.Dsc/CopilotPlugin
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc/CopilotMarketplace', 'Register copilot-plugins marketplace')]"
+    properties:
+      Source: cpp-language-server@copilot-plugins
+
+  - name: Install shmuelie-authoring plugin
+    type: Shmuelie.Dsc/CopilotPlugin
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc/CopilotMarketplace', 'Register shmuelie-skills marketplace')]"
+    properties:
+      Source: shmuelie-authoring@shmuelie-skills
+
+  - name: Install shmuelie-ci plugin
+    type: Shmuelie.Dsc/CopilotPlugin
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc/CopilotMarketplace', 'Register shmuelie-skills marketplace')]"
+    properties:
+      Source: shmuelie-ci@shmuelie-skills
+
+  - name: Install shmuelie-copilot plugin
+    type: Shmuelie.Dsc/CopilotPlugin
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc/CopilotMarketplace', 'Register shmuelie-skills marketplace')]"
+    properties:
+      Source: shmuelie-copilot@shmuelie-skills
+
+  - name: Install shmuelie-data plugin
+    type: Shmuelie.Dsc/CopilotPlugin
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc/CopilotMarketplace', 'Register shmuelie-skills marketplace')]"
+    properties:
+      Source: shmuelie-data@shmuelie-skills
+
+  - name: Install shmuelie-devenv plugin
+    type: Shmuelie.Dsc/CopilotPlugin
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc/CopilotMarketplace', 'Register shmuelie-skills marketplace')]"
+    properties:
+      Source: shmuelie-devenv@shmuelie-skills
+
+  - name: Install shmuelie-dotnet plugin
+    type: Shmuelie.Dsc/CopilotPlugin
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc/CopilotMarketplace', 'Register shmuelie-skills marketplace')]"
+    properties:
+      Source: shmuelie-dotnet@shmuelie-skills
+
+  - name: Install shmuelie-github plugin
+    type: Shmuelie.Dsc/CopilotPlugin
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc/CopilotMarketplace', 'Register shmuelie-skills marketplace')]"
+    properties:
+      Source: shmuelie-github@shmuelie-skills
+
+  - name: Install shmuelie-microsoft-store plugin
+    type: Shmuelie.Dsc/CopilotPlugin
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc/CopilotMarketplace', 'Register shmuelie-skills marketplace')]"
+    properties:
+      Source: shmuelie-microsoft-store@shmuelie-skills
+
+  - name: Install shmuelie-msix plugin
+    type: Shmuelie.Dsc/CopilotPlugin
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc/CopilotMarketplace', 'Register shmuelie-skills marketplace')]"
+    properties:
+      Source: shmuelie-msix@shmuelie-skills
+
+  - name: Install shmuelie-nuget plugin
+    type: Shmuelie.Dsc/CopilotPlugin
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc/CopilotMarketplace', 'Register shmuelie-skills marketplace')]"
+    properties:
+      Source: shmuelie-nuget@shmuelie-skills
+
+  - name: Install shmuelie-powershell plugin
+    type: Shmuelie.Dsc/CopilotPlugin
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc/CopilotMarketplace', 'Register shmuelie-skills marketplace')]"
+    properties:
+      Source: shmuelie-powershell@shmuelie-skills
+
+  - name: Install shmuelie-systems plugin
+    type: Shmuelie.Dsc/CopilotPlugin
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc/CopilotMarketplace', 'Register shmuelie-skills marketplace')]"
+    properties:
+      Source: shmuelie-systems@shmuelie-skills
+
+  - name: Install shmuelie-typescript plugin
+    type: Shmuelie.Dsc/CopilotPlugin
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc/CopilotMarketplace', 'Register shmuelie-skills marketplace')]"
+    properties:
+      Source: shmuelie-typescript@shmuelie-skills
+
+  - name: Install shmuelie-winui plugin
+    type: Shmuelie.Dsc/CopilotPlugin
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc/CopilotMarketplace', 'Register shmuelie-skills marketplace')]"
+    properties:
+      Source: shmuelie-winui@shmuelie-skills
+
+  - name: Install uv tools
+    type: Shmuelie.Dsc/UvToolList
+    properties:
+      Name: environment-uv-tools
+      Tools:
+        - elf-size-analyze
+        - invoke
+        - qemu-qmp
+        - shellcheck-py
+        - zfs-tui
