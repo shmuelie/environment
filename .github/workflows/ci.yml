@@ -31,6 +31,8 @@ jobs:
           fi
           bash -n "${files[@]}"
           shellcheck -s bash "${files[@]}"
+          sh -n bash/.profile
+          shellcheck -s sh bash/.profile
 
   psscriptanalyzer:
     name: PowerShell syntax & PSScriptAnalyzer
