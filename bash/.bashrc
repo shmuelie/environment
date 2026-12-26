@@ -8,15 +8,14 @@ case $- in
       *) return;;
 esac
 
-# Load TMUX session if not already in one and not in VSC
-if [ -z "${TMUX:-}" ] && [ -z "${vscode:-}" ] && command -v tmux >/dev/null 2>&1; then
-    WHOAMI=$(id -un)
-    if tmux has-session -t "$WHOAMI" 2>/dev/null; then
-        tmux -2 attach-session -t "$WHOAMI"
-    else
-        tmux -2 new-session -s "$WHOAMI"
-    fi
-    exit
+# Attach tmux only for an interactive terminal login outside an existing session.
+if [ -z "${TMUX:-}" ] && [ -z "${vscode:-}" ] && [ -t 0 ] && [ -t 1 ] && command -v tmux >/dev/null 2>&1; then
+    exec tmux -2 new-session -A -s "$(id -un)"
+fi
+
+# Ensure TERM matches tmux default-terminal setting
+if [ -n "${TMUX:-}" ] && [ "${TERM:-}" != "tmux-256color" ]; then
+    export TERM=tmux-256color
 fi
 
 # don't put duplicate lines or lines starting with space in the history.
@@ -112,4 +111,45 @@ fi
 if [ -f ~/.bash_exports ]; then
     # shellcheck source=/dev/null
     . ~/.bash_exports
+fi
+
+if [ -f "$HOME/.cargo/env" ]; then
+    # shellcheck source=/dev/null
+    . "$HOME/.cargo/env"
+fi
+
+if [ -d "$HOME/.nvm" ]; then
+    export NVM_DIR="$HOME/.nvm"
+    if [ -s "$NVM_DIR/nvm.sh" ]; then
+        # shellcheck source=/dev/null
+        . "$NVM_DIR/nvm.sh"
+    fi
+    if [ -s "$NVM_DIR/bash_completion" ]; then
+        # shellcheck source=/dev/null
+        . "$NVM_DIR/bash_completion"
+    fi
+fi
+
+_bash_scripts_root="${SOURCE_REPOS:-$HOME/sources/repos}/shmuelie/bash-scripts/main"
+if [ -f "$_bash_scripts_root/lib/git/worktree-navigation.sh" ]; then
+    # shellcheck source=/dev/null
+    . "$_bash_scripts_root/lib/git/worktree-navigation.sh" "$_bash_scripts_root"
+fi
+if [ -f "$_bash_scripts_root/completions/bash/shm-git-completion.bash" ]; then
+    # shellcheck source=/dev/null
+    . "$_bash_scripts_root/completions/bash/shm-git-completion.bash"
+fi
+unset _bash_scripts_root
+
+# Clear any lingering OSC 9;4 progress bar before displaying a new bash prompt
+if [ -n "${TMUX:-}" ]; then
+    _tmux_clear_osc94() {
+        local rc=$?
+        printf '\033]9;4;0\033\134'
+        return "$rc"
+    }
+    case ";${PROMPT_COMMAND:-};" in
+        *";_tmux_clear_osc94;"*) ;;
+        *) PROMPT_COMMAND="_tmux_clear_osc94${PROMPT_COMMAND:+;$PROMPT_COMMAND}" ;;
+    esac
 fi
