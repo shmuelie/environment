@@ -11,10 +11,12 @@ Usage: ./install.sh [OPTIONS] [PACKAGE...]
 Idempotently symlink Stow-compatible dotfile packages into TARGET (default: $HOME).
 
 Options:
-  --target DIR   Target root directory (default: $HOME)
-  --dry-run      Print planned link actions without modifying the filesystem
-  --backup       Back up conflicting existing files before replacing with symlinks
-  -h, --help     Show this help message
+  --target DIR       Target root directory (default: $HOME)
+  --dry-run          Print planned link actions without modifying the filesystem
+  --backup           Back up conflicting existing files before replacing with symlinks
+  --emit-dev-setup   Emit a v1 dev-setup JSON manifest merging dev-setup.json with
+                     resolved dotfile symlink resources for TARGET (requires jq)
+  -h, --help         Show this help message
 
 Default packages:
   bash, git, nano, tmux, gh
@@ -86,8 +88,56 @@ install_package() {
     return "$failed"
 }
 
+emit_dev_setup() {
+    local target="$1"
+    shift
+    local -a packages=("$@")
+    local manifest="$SCRIPT_DIR/dev-setup.json"
+    local pkg pkg_dir src rel dst symlink_entries
+
+    command -v jq >/dev/null 2>&1 || {
+        printf 'Error: --emit-dev-setup requires jq\n' >&2
+        return 1
+    }
+
+    target=${target%/}
+    [ -n "$target" ] || target="/"
+
+    symlink_entries=$(
+        for pkg in "${packages[@]}"; do
+            pkg_dir="$SCRIPT_DIR/$pkg"
+            if [ ! -d "$pkg_dir" ]; then
+                printf 'Unknown package directory: %s\n' "$pkg" >&2
+                return 1
+            fi
+            while IFS= read -r -d '' src; do
+                rel=${src#"$pkg_dir"/}
+                case "$rel" in
+                    *.local) continue ;;
+                esac
+                if [ "$target" = "/" ]; then
+                    dst="/$rel"
+                else
+                    dst="$target/$rel"
+                fi
+                jq -cn --arg path "$dst" --arg target "$src" \
+                    '{type: "symlink", path: $path, target: $target, force: false}'
+            done < <(find "$pkg_dir" -mindepth 1 \( -type f -o -type l \) -print0 | sort -z)
+        done | jq -s '.'
+    ) || return 1
+
+    if [ -f "$manifest" ]; then
+        jq --argjson symlinks "$symlink_entries" \
+            '{version: .version, resources: ($symlinks + .resources)}' \
+            "$manifest"
+    else
+        jq -n --argjson symlinks "$symlink_entries" \
+            '{version: 1, resources: $symlinks}'
+    fi
+}
+
 main() {
-    local target="$HOME" dry_run=0 backup=0
+    local target="$HOME" dry_run=0 backup=0 emit_manifest=0
     local -a packages=()
     local pkg failed=0
 
@@ -104,6 +154,10 @@ main() {
                 ;;
             --backup)
                 backup=1
+                shift
+                ;;
+            --emit-dev-setup)
+                emit_manifest=1
                 shift
                 ;;
             -h|--help)
@@ -142,6 +196,11 @@ main() {
                 ;;
         esac
     done
+
+    if [ "$emit_manifest" -eq 1 ]; then
+        emit_dev_setup "$target" "${packages[@]}"
+        return $?
+    fi
 
     for pkg in "${packages[@]}"; do
         if ! install_package "$pkg" "$target" "$dry_run" "$backup"; then

@@ -119,6 +119,44 @@ jobs:
           [ -L "$tmp/.config/htop/htoprc" ]
           [ -L "$tmp/.config/mc/ini" ]
 
+      - name: Validate dev-setup.json and --emit-dev-setup schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          validate_v1() {
+            jq -e '
+              def nonempty: type == "string" and length > 0;
+              def allowed($names): ((keys - $names) | length) == 0;
+              def valid_resource:
+                type == "object" and
+                if .type == "symlink" then
+                  allowed(["force", "path", "target", "type"]) and
+                  (.path | nonempty) and (.target | nonempty) and
+                  ((has("force") | not) or (.force | type == "boolean"))
+                elif .type == "copilotPlugin" then
+                  allowed(["name", "source", "type"]) and
+                  (.source | nonempty) and
+                  ((has("name") | not) or (.name | nonempty)) and
+                  ((.source | test("^[A-Za-z][A-Za-z0-9+.-]*://") | not) or (.name | nonempty))
+                elif .type == "copilotMarketplace" then
+                  allowed(["name", "repository", "type"]) and
+                  (.name | nonempty) and (.repository | nonempty)
+                elif .type == "uvTool" then
+                  allowed(["name", "type"]) and (.name | nonempty)
+                else false
+                end;
+              type == "object" and
+              allowed(["resources", "version"]) and
+              .version == 1 and
+              (.resources | type == "array") and
+              all(.resources[]; valid_resource)
+            ' >/dev/null
+          }
+          validate_v1 < dev-setup.json
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          ./install.sh --emit-dev-setup --target "$tmp" bash git nano tmux gh htop mc | validate_v1
+
       - name: Verify LF line endings and trailing newlines
         shell: bash
         run: |

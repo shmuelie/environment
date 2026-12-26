@@ -3,6 +3,7 @@
 
 # Enforce LF line endings for shell scripts, dotfiles, and repository configs
 *.sh text eol=lf
+*.json text eol=lf
 bash/* text eol=lf
 gh/** text eol=lf
 git/* text eol=lf
