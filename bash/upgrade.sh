@@ -30,7 +30,7 @@ usage() {
         "       $0 --helpers-only" \
         "       $0 --help" \
         "Projects: ncurses nano tmux bloaty valkyrie sasquatch (default: all present)" \
-        "No arguments: run system updates, Bash helper updates (if cloned), then source updates (if cloned)." \
+        "No arguments: run Bash helper updates (if cloned), system updates, then source updates (if cloned)." \
         "Environment overrides:" \
         "  SOURCE_REPOS             Base repo checkout dir (default: \$HOME/sources/repos)" \
         "  COPILOT_UPDATE_CHANNEL   Copilot CLI update channel (default: stable; e.g. prerelease)" \
@@ -772,24 +772,29 @@ update_system() {
 
     update_zfleet || return
 
-    if command -v npm >/dev/null 2>&1; then
-        section "Updating global npm packages"
-        npm_bin=$(command -v npm)
-        case "$npm_bin" in
-            "$HOME"/*) npm update -g --silent || return ;;
-            *) as_root npm update -g --silent || return ;;
-        esac
-    fi
+    if command -v package-update >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+        section "Updating packages via package-update"
+        package-update || return
+    else
+        if command -v npm >/dev/null 2>&1; then
+            section "Updating global npm packages"
+            npm_bin=$(command -v npm)
+            case "$npm_bin" in
+                "$HOME"/*) npm update -g --silent || return ;;
+                *) as_root npm update -g --silent || return ;;
+            esac
+        fi
 
-    if command -v pip3 >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
-        outdated=$(pip3 list --user --outdated --format=json) || return
-        if [ -n "$outdated" ] && [ "$outdated" != "[]" ]; then
-            section "Updating pip user packages"
-            printf '%s' "$outdated" | python3 -c "
+        if command -v pip3 >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+            outdated=$(pip3 list --user --outdated --format=json) || return
+            if [ -n "$outdated" ] && [ "$outdated" != "[]" ]; then
+                section "Updating pip user packages"
+                printf '%s' "$outdated" | python3 -c "
 import sys, json
 for p in json.load(sys.stdin):
     print(p['name'])
 " | xargs -r pip3 install --user --upgrade -q || return
+            fi
         fi
     fi
 
@@ -818,7 +823,11 @@ for p in json.load(sys.stdin):
         copilot update "$copilot_channel" || return
         if [ -d "$HOME/.copilot/installed-plugins" ]; then
             section "Updating Copilot plugins"
-            copilot plugin update --all >/dev/null || return
+            if command -v copilot-plugin >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+                copilot-plugin update --all >/dev/null || return
+            else
+                copilot plugin update --all >/dev/null || return
+            fi
         fi
     fi
 }
@@ -868,22 +877,19 @@ main() {
             esac
         fi
     fi
+    if [ "$mode" = full ] || [ "$mode" = helpers ]; then
+        if [ "$mode" = helpers ]; then
+            update_helpers 1 || return
+            printf '\nBash helper updates complete.\n'
+            return 0
+        fi
+        update_helpers 0 || return
+    fi
     if [ "$mode" = full ] || [ "$mode" = system ]; then
         update_system || return
     fi
     if [ "$mode" = system ]; then
         printf '\nSystem updates complete; source revisions and helpers were not changed.\n'
-        return 0
-    fi
-    if [ "$mode" = full ] || [ "$mode" = helpers ]; then
-        if [ "$mode" = helpers ]; then
-            update_helpers 1 || return
-        else
-            update_helpers 0 || return
-        fi
-    fi
-    if [ "$mode" = helpers ]; then
-        printf '\nBash helper updates complete.\n'
         return 0
     fi
     run_sources "$mode" "$selector" || return
