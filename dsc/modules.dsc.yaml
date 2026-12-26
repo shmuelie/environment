@@ -1,0 +1,26 @@
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+parameters:
+  modulePath:
+    type: string
+    description: Target directory where PowerShell modules will be saved (for example, a directory on PSModulePath).
+  repository:
+    type: string
+    defaultValue: PSGallery
+    description: PSResourceGet repository name to save modules from.
+resources:
+  - name: Save Shmuelie PowerShell modules
+    type: Shmuelie.Dsc/SavePSResourceList
+    properties:
+      Path: "[parameters('modulePath')]"
+      Repository: "[parameters('repository')]"
+      Names:
+        - Shmuelie.Utilities
+        - Shmuelie.Git
+        - Shmuelie.DotNet
+        - Shmuelie.VisualStudio
+        - Shmuelie.Dsc
+        - Shmuelie.Copilot
+        - Shmuelie.Node
+        - Shmuelie.PackageManagement
+        - Shmuelie.DevTunnel
+        - Shmuelie.Windows

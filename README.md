@@ -16,6 +16,7 @@ Unix packages follow a GNU Stow-compatible layout mirroring `$HOME`:
 | `htop/` | `.config/htop/htoprc` | `$HOME` | Opt-in (`htop` rewrites `htoprc` on UI settings changes) |
 | `mc/` | `.config/mc/ini` | `$HOME` | Opt-in (`auto_save_setup=false`) |
 | `powershell/` | `Microsoft.PowerShell_profile.ps1`, `Microsoft.PowerShell_prompt.ps1`, `Microsoft.PowerShell_PSReadLineConfig.ps1` | `Split-Path $PROFILE -Parent` | PowerShell package |
+| `dsc/` | `dev-setup.dsc.yaml`, `modules.dsc.yaml` | — | Portable `Shmuelie.Dsc` v3 configurations |
 
 ## Prerequisites & Companion Repositories
 
@@ -78,6 +79,29 @@ dev-setup check /tmp/dev-setup.resolved.json
 
 # Copy instead of symlinking (when Developer Mode / elevation is unavailable)
 ./install.ps1 -Copy -Backup
+
+# Emit a resolved DSC v3 SymbolicLinkList manifest for dotfile symlinks
+./install.ps1 -EmitDscConfig > dotfiles.dsc.yaml
+```
+
+### Declarative PowerShell / DSC v3 Setup (`Shmuelie.Dsc`) & Updates (`Shmuelie.PackageManagement`)
+
+With [`Shmuelie.Dsc`](https://github.com/shmuelie/powershell-modules) (`v0.5.2+`) and Microsoft DSC v3 installed:
+
+```powershell
+# Test or apply Copilot marketplaces, plugins, and uv tools (mirrors dev-setup.json)
+Test-DscConfig -File ./dsc/dev-setup.dsc.yaml
+Set-DscConfig -File ./dsc/dev-setup.dsc.yaml -WhatIf
+
+# Save the Shmuelie.* PowerShell modules into a directory on PSModulePath
+Set-DscConfig -File ./dsc/modules.dsc.yaml -Parameters @{ modulePath = 'C:\Tools\PowerShell\Modules' } -WhatIf
+```
+
+For Windows/PowerShell package updates, use `Update-AllPackages` from `Shmuelie.PackageManagement` (covers `PSResourceGet`, `DotNet`, `Npm`, `Pip`, `Uv`, `VSCode`, `WinGet`, and `AppInstaller`):
+
+```powershell
+Update-AllPackages -WhatIf
+Update-AllPackages
 ```
 
 ## Machine-Specific Overrides
