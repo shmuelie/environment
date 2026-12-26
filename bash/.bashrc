@@ -130,14 +130,23 @@ if [ -d "$HOME/.nvm" ]; then
     fi
 fi
 
-_bash_scripts_root="${SOURCE_REPOS:-$HOME/sources/repos}/shmuelie/bash-scripts/main"
-if [ -f "$_bash_scripts_root/lib/git/worktree-navigation.sh" ]; then
-    # shellcheck source=/dev/null
-    . "$_bash_scripts_root/lib/git/worktree-navigation.sh" "$_bash_scripts_root"
-fi
-if [ -f "$_bash_scripts_root/completions/bash/shm-git-completion.bash" ]; then
-    # shellcheck source=/dev/null
-    . "$_bash_scripts_root/completions/bash/shm-git-completion.bash"
+_bash_scripts_root=""
+for _candidate in "${SOURCE_REPOS:-$HOME/sources/repos}/shmuelie/bash-scripts/main" "$HOME/.local/share/bash-scripts"; do
+    if [ -d "$_candidate/lib" ] || [ -d "$_candidate/completions" ]; then
+        _bash_scripts_root="$_candidate"
+        break
+    fi
+done
+unset _candidate
+if [ -n "$_bash_scripts_root" ]; then
+    if [ -f "$_bash_scripts_root/lib/git/worktree-navigation.sh" ]; then
+        # shellcheck source=/dev/null
+        . "$_bash_scripts_root/lib/git/worktree-navigation.sh" "$_bash_scripts_root"
+    fi
+    if [ -f "$_bash_scripts_root/completions/bash/shm-git-completion.bash" ]; then
+        # shellcheck source=/dev/null
+        . "$_bash_scripts_root/completions/bash/shm-git-completion.bash"
+    fi
 fi
 unset _bash_scripts_root
 
