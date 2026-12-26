@@ -1,11 +1,51 @@
 # Cache optional command availability once at load time to avoid per-prompt discovery overhead
 $script:PromptHasIsElevated = $null -ne (Get-Command -Name Test-IsElevated -ErrorAction Ignore)
 $script:PromptHasSessionTitle = $null -ne (Get-Command -Name Get-SessionTitle -ErrorAction Ignore)
+$script:PromptHasFormatDuration = $null -ne (Get-Command -Name Format-Duration -ErrorAction Ignore)
 $script:PromptHasGitSummary = $null -ne (Get-Command -Name Get-GitStatusSummary -ErrorAction Ignore)
 $script:PromptHasFormatGitSegment = $null -ne (Get-Command -Name Format-GitStatusSegment -ErrorAction Ignore)
 $script:PromptHasPoshGit = ($null -ne (Get-Module -Name posh-git)) -or ($null -ne (Get-Module -ListAvailable -Name posh-git))
 $script:PromptHasGit = $null -ne (Get-Command -Name git -CommandType Application -ErrorAction Ignore)
+$script:PromptIsWindows = ($PSVersionTable.PSVersion.Major -le 5) -or $IsWindows
 $script:PromptLastHistoryId = 0
+
+function Format-WtOsc99Sequence {
+    <#
+    .SYNOPSIS
+        Build a validated Windows Terminal OSC 9;9 directory-reporting sequence.
+    #>
+    [OutputType([string])]
+    [CmdletBinding()]
+    param(
+        [string]$ProviderName,
+        [string]$ProviderPath,
+        [bool]$IsOutputRedirected
+    )
+
+    if ($IsOutputRedirected -or $ProviderName -ne 'FileSystem') {
+        return $null
+    }
+
+    if ([string]::IsNullOrWhiteSpace($ProviderPath) -or
+        $ProviderPath -match '^\\\\[?.]\\' -or
+        $ProviderPath -notmatch '^(?:[A-Za-z]:\\|\\\\[^\\]+\\[^\\]+(?:\\|$))') {
+        return $null
+    }
+
+    if ($ProviderPath.IndexOf('"') -ge 0) {
+        return $null
+    }
+
+    foreach ($ch in $ProviderPath.ToCharArray()) {
+        $code = [int][char]$ch
+        if (($code -ge 0x00 -and $code -le 0x1F) -or
+            ($code -ge 0x7F -and $code -le 0x9F)) {
+            return $null
+        }
+    }
+
+    return ([string][char]27) + ']9;9;"' + $ProviderPath + '"' + ([string][char]7)
+}
 
 # Prints last command length if greater than 3 seconds and then bash-styled prompt
 function prompt {
@@ -17,16 +57,31 @@ function prompt {
         $lastCommandElapsedTime = $historyItem.EndExecutionTime - $historyItem.StartExecutionTime
 
         if ($lastCommandElapsedTime.TotalSeconds -gt 3) {
-            if ($lastCommandElapsedTime.TotalSeconds -gt 3600) {
-                Write-Host -ForegroundColor Yellow ("`nCommand Time: {0:#0}:{1:00}:{2:00}.{3:000}." -f (($lastCommandElapsedTime.Days * 24) + $lastCommandElapsedTime.Hours), $lastCommandElapsedTime.Minutes, $lastCommandElapsedTime.Seconds, $lastCommandElapsedTime.Milliseconds)
-            } elseif ($lastCommandElapsedTime.TotalSeconds -gt 60) {
-                Write-Host -ForegroundColor Yellow ("`nCommand Time: {0:#0}:{1:00}.{2:000}." -f $lastCommandElapsedTime.Minutes, $lastCommandElapsedTime.Seconds, $lastCommandElapsedTime.Milliseconds)
+            $formattedDuration = if ($script:PromptHasFormatDuration) {
+                Format-Duration -TimeSpan $lastCommandElapsedTime
+            } elseif ($lastCommandElapsedTime.TotalSeconds -ge 3600) {
+                '{0:#0}:{1:00}:{2:00}.{3:000}' -f (($lastCommandElapsedTime.Days * 24) + $lastCommandElapsedTime.Hours), $lastCommandElapsedTime.Minutes, $lastCommandElapsedTime.Seconds, $lastCommandElapsedTime.Milliseconds
+            } elseif ($lastCommandElapsedTime.TotalSeconds -ge 60) {
+                '{0:#0}:{1:00}.{2:000}' -f $lastCommandElapsedTime.Minutes, $lastCommandElapsedTime.Seconds, $lastCommandElapsedTime.Milliseconds
             } else {
-                Write-Host -ForegroundColor Yellow ("`nCommand Time: {0} seconds." -f $lastCommandElapsedTime.TotalSeconds)
+                '{0:0.###} seconds' -f $lastCommandElapsedTime.TotalSeconds
             }
+            Write-Host -ForegroundColor Yellow ("`nCommand Time: $formattedDuration.")
         }
 
         $script:PromptLastHistoryId = $historyItem.Id
+    }
+
+    if ($script:PromptIsWindows) {
+        try {
+            $currentLocation = $ExecutionContext.SessionState.Path.CurrentLocation
+            $osc99 = Format-WtOsc99Sequence -ProviderName $currentLocation.Provider.Name -ProviderPath $currentLocation.ProviderPath -IsOutputRedirected ([Console]::IsOutputRedirected)
+            if ($null -ne $osc99) {
+                [Console]::Write($osc99)
+            }
+        } catch {
+            Write-Verbose "Windows Terminal CWD report skipped: $_"
+        }
     }
 
     if ($script:PromptHasIsElevated -and (Test-IsElevated)) {
