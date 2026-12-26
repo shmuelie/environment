@@ -74,7 +74,7 @@ Keep host-specific paths, credentials, and environment variables out of tracked 
 
 ## Linux Upgrade Script (`bash/upgrade.sh`)
 
-Run `~/upgrade.sh` (or `./bash/upgrade.sh`) to update installed ecosystems (APT, `zfleet`, global `npm`, user `pip3`, `rustup`/`cargo`, Copilot CLI + plugins), `shmuelie/bash-scripts`, and any cloned from-source release worktrees:
+Run `~/upgrade.sh` (or `./bash/upgrade.sh`) to refresh `shmuelie/bash-scripts`, update installed ecosystems (APT, `zfleet`, `package-update` when available — covering `npm`, `pip`, `dotnet`, `uv`, `vscode`, and `psresource` — with built-in `npm`/`pip3` fallback, `rustup`/`cargo`, Copilot CLI + `copilot-plugin update --all`), and update any cloned from-source release worktrees:
 
 ```bash
 ./bash/upgrade.sh --help
