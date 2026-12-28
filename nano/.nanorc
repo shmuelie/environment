@@ -1,7 +1,10 @@
+set autoindent
 set historylog
+set indicator
 set linenumbers
 set mouse
 set showcursor
+set tabsize 4
 
 set titlecolor bold,lightwhite,blue
 set statuscolor bold,lightwhite,green

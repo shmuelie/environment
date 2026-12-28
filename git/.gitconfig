@@ -1,15 +1,23 @@
 [fetch]
 	prune = true
+	showforcedupdates = true
 [diff]
 	noprefix = false
 [difftool]
 	prompt = true
+[difftool "vscode"]
+	cmd = code --wait --diff $LOCAL $REMOTE
+	keepBackup = false
 [merge]
 	renamelimit = 5000
 [mergetool]
 	prompt = true
+[mergetool "vscode"]
+	cmd = code --wait --merge $REMOTE $LOCAL $BASE $MERGED
+	keepBackup = false
+	trustExitCode = true
 [alias]
-	agc = gc --aggressive
+	agc = gc --aggressive --prune
 	branch-details = branch -vv
 	clean-all = clean -fdx
 	clean-branches = remote prune origin
@@ -25,7 +33,7 @@
 	symlinks = true
 	longpaths = true
 	attributesfile = ~/.gitattributes
-	pager = less
+	pager = less -FRX
 [filter "lfs"]
 	clean = git-lfs clean -- %f
 	smudge = git-lfs smudge -- %f
@@ -35,6 +43,8 @@
 	useSparse = true
 [pull]
 	rebase = false
+[rebase]
+	autoStash = true
 [init]
 	defaultBranch = main
 [push]
