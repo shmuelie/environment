@@ -1,5 +1,6 @@
 # Local machine-specific overrides
 *.local
+*.local.*
 powershell/Microsoft.PowerShell_paths.ps1
 
 # OS metadata

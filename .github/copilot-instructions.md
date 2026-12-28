@@ -13,11 +13,13 @@ Personal cross-platform environment dotfiles and shell startup configurations (L
 - `htop/` and `mc/`: opt-in TUI packages (`.config/htop/htoprc`, `.config/mc/ini` with `auto_save_setup=false`).
 
 ### PowerShell Environment (`powershell/`)
-- `powershell/Microsoft.PowerShell_profile.ps1` is the profile entry point:
-  1. Exits early when `Test-Interactive` is false (checks `[Environment]::UserInteractive`, `-NonI*`, and `[Console]::IsInputRedirected`).
-  2. Ensures `PSReadLine` is loaded and defines the reload-safe global constant `$PSUserRoot`.
-  3. On PowerShell 7.4+ Core, conditionally imports installed modules from `shmuelie/powershell-modules` (`Shmuelie.Utilities`, `Shmuelie.Git`, `Shmuelie.DotNet`, `Shmuelie.VisualStudio`, `Shmuelie.Dsc`).
-  4. Dot-sources `Microsoft.PowerShell_PSReadLineConfig.ps1`, initializes path constants from `$env:SOURCE_REPOS` (`$repos`, `$shmuelie`, `$Paths`), optionally loads untracked `Microsoft.PowerShell_paths.ps1`, initializes Visual Studio via `Shmuelie.VisualStudio\Set-VS<year>` honoring `Start-DevShell` handoff variables (`VSDEV_VERSION`, `VSDEV_CHANNEL`, `VSDEV_ARCH`, `VSDEV_HOSTARCH`), loads optional completions (`chocolateyProfile.psm1`, `posh-vcpkg`), and loads `Microsoft.PowerShell_prompt.ps1`.
+- `powershell/Test-SshSession.ps1` and `powershell/Test-Interactive.ps1` are standalone `-NoProfile`-safe helpers (`Test-SshSession`, `Assert-CanElevate`, `Clear-StaleSshWtmuxEnvironment`, and `Test-Interactive [-HostUI]`).
+- `powershell/Import-EnvironmentProfile.ps1` is the composable profile core:
+  1. Anchors non-`AllScope` `$global:PSEnvironmentRoot` (symlink-resolved) and `$global:PSUserRoot` (preserving pre-anchored downstream values).
+  2. Exposes `$global:IsSshSession` and clears leaked SSH `WTMUX` state via `Clear-StaleSshWtmuxEnvironment`.
+  3. On PowerShell 7.4+ Core, conditionally imports installed `Shmuelie.*` modules in canonical order (`Shmuelie.Utilities`, `Shmuelie.DotNet`, `Shmuelie.PackageManagement`, `Shmuelie.Git`, `Shmuelie.Copilot`, `Shmuelie.DevTunnel`, `Shmuelie.Node`, `Shmuelie.Tui`, `Shmuelie.VisualStudio`, `Shmuelie.WinRT`, `Shmuelie.Windows`, `Shmuelie.Dsc`).
+  4. Populates `$global:WTProfile` on local Windows Terminal sessions, loads `Microsoft.PowerShell_aliases.ps1` (if present) and `Microsoft.PowerShell_PSReadLineConfig.ps1`, sets UTF-8 console/Out-File defaults and `$global:MaximumHistoryCount = 10000`, initializes `$repos`/`$shmuelie` and optional `Microsoft.PowerShell_paths.ps1`, loads `Microsoft.PowerShell_prompt.ps1`, and enables `$PSStyle.Progress.UseOSCIndicator` on PS 7.2+ unless SSH with `TERM=dumb`.
+- `powershell/Microsoft.PowerShell_profile.ps1` is the standalone profile entry point: exits early when `Test-Interactive` is false, loads `PSReadLine`, dot-sources `Import-EnvironmentProfile.ps1`, provides `Set-ProfileVsEnvironment` (honoring `VSDEV_VERSION`/`VSDEV_CHANNEL`/`VSDEV_ARCH`/`VSDEV_HOSTARCH` and `none`/`skip`/`0` opt-out, setting non-`AllScope` `$global:CppSdkIncludes`), defines non-`AllScope` `$global:Paths`, loads optional completions, and optionally dot-sources `Microsoft.PowerShell_profile.local.ps1`.
 - `powershell/Microsoft.PowerShell_prompt.ps1` caches optional command availability at load time, delegates elapsed-time formatting to `Format-Duration` (with fallback), emits validated Windows Terminal `OSC 9;9` CWD sequences on Windows, uses `Get-GitStatusSummary` + `Format-GitStatusSegment` from `Shmuelie.Git` (falling back to `posh-git` if present), suppresses `WindowTitle` updates when `$env:COPILOT_CLI` is set, and skips VCS status output inside `$env:TMUX`.
 
 ### Installation & Bootstrap

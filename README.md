@@ -15,12 +15,12 @@ Unix packages follow a GNU Stow-compatible layout mirroring `$HOME`:
 | `gh/` | `.config/gh/config.yml` | `$HOME` | Default Unix package (non-secret CLI prefs; never `hosts.yml`) |
 | `htop/` | `.config/htop/htoprc` | `$HOME` | Opt-in (`htop` rewrites `htoprc` on UI settings changes) |
 | `mc/` | `.config/mc/ini` | `$HOME` | Opt-in (`auto_save_setup=false`) |
-| `powershell/` | `Microsoft.PowerShell_profile.ps1`, `Microsoft.PowerShell_prompt.ps1`, `Microsoft.PowerShell_PSReadLineConfig.ps1` | `Split-Path $PROFILE -Parent` | PowerShell package |
+| `powershell/` | `Microsoft.PowerShell_profile.ps1`, `Import-EnvironmentProfile.ps1`, `Microsoft.PowerShell_prompt.ps1`, `Microsoft.PowerShell_PSReadLineConfig.ps1`, `Test-Interactive.ps1`, `Test-SshSession.ps1` | `Split-Path $PROFILE -Parent` | PowerShell package |
 | `dsc/` | `dev-setup.dsc.yaml`, `modules.dsc.yaml` | — | Portable `Shmuelie.Dsc` v3 configurations |
 
 ## Prerequisites & Companion Repositories
 
-- **PowerShell modules** ([`shmuelie/powershell-modules`](https://github.com/shmuelie/powershell-modules)): `Shmuelie.Utilities`, `Shmuelie.Git`, `Shmuelie.DotNet`, and `Shmuelie.VisualStudio` (loaded automatically when installed; the profile falls back gracefully if absent).
+- **PowerShell modules** ([`shmuelie/powershell-modules`](https://github.com/shmuelie/powershell-modules)): `Shmuelie.Utilities`, `Shmuelie.DotNet`, `Shmuelie.PackageManagement`, `Shmuelie.Git`, `Shmuelie.Copilot`, `Shmuelie.DevTunnel`, `Shmuelie.Node`, `Shmuelie.Tui`, `Shmuelie.VisualStudio`, `Shmuelie.WinRT`, `Shmuelie.Windows`, and `Shmuelie.Dsc` (loaded automatically on PowerShell 7.4+ Core when installed; the profile falls back gracefully if absent).
 - **Bash tooling** ([`shmuelie/bash-scripts`](https://github.com/shmuelie/bash-scripts)): reusable Bash Git, Copilot, and developer helper scripts (discovered automatically by `bash/.bashrc` and `bash/upgrade.sh` under `$SOURCE_REPOS/shmuelie/bash-scripts/main`, falling back to `~/.local/share/bash-scripts`).
 - **Optional PowerShell modules**: `PSReadLine`, `CompletionPredictor`, and `posh-git` (fallback when `Shmuelie.Git` is not installed).
 - **tmux**: [TPM (`tmux-plugins/tpm`)](https://github.com/tmux-plugins/tpm) installed under `~/.tmux/plugins/tpm` (guarded in `tmux/.tmux.conf` if not yet installed); optional `tmux-tui` on `PATH` or `$HOME/go/bin/tmux-tui` for the `prefix + O` popup.
@@ -110,8 +110,8 @@ Keep host-specific paths, credentials, and environment variables out of tracked 
 
 - **Git**: `git/.gitconfig` includes `~/.gitconfig.local`. Put per-machine `[user]` identity there, and run `gh auth setup-git` if you use GitHub CLI for HTTPS git credentials.
 - **Bash**: `bash/.bash_exports` sources `~/.bash_exports.local` when present (for host-specific variables such as `DISPLAY`).
-- **PowerShell**: create an untracked `Microsoft.PowerShell_paths.ps1` beside `$PROFILE` (loaded automatically if present) and set `$env:SOURCE_REPOS` for repository roots.
-- **Local files**: any `*.local` file is git-ignored and skipped by the install scripts.
+- **PowerShell**: create untracked `Microsoft.PowerShell_paths.ps1` or `Microsoft.PowerShell_profile.local.ps1` beside `$PROFILE` (loaded automatically if present), set `$env:SOURCE_REPOS` for repository roots, and set `$env:VSDEV_VERSION=none` (or `skip`/`0`) to skip automatic Visual Studio initialization.
+- **Local files**: any `*.local` or `*.local.*` file is git-ignored and skipped by the install scripts.
 
 ## Linux Upgrade Script (`bash/upgrade.sh`)
 

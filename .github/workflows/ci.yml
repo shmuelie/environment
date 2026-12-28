@@ -110,6 +110,7 @@ jobs:
           foreach ($spec in @(
               @{ Name = 'PSEnvironmentRoot'; Option = 'ReadOnly' },
               @{ Name = 'PSUserRoot'; Option = 'ReadOnly' },
+              @{ Name = 'IsSshSession'; Option = 'ReadOnly' },
               @{ Name = 'Paths'; Option = 'Constant' }
           )) {
               $var = Get-Variable -Name $spec.Name -Scope Global -ErrorAction Stop
@@ -123,6 +124,15 @@ jobs:
 
           if ($global:PSEnvironmentRoot -ne $realDir) {
               throw "PSEnvironmentRoot mismatch: expected '$realDir', got '$($global:PSEnvironmentRoot)'"
+          }
+          if ($global:MaximumHistoryCount -ne 10000) {
+              throw "Expected MaximumHistoryCount 10000, got $($global:MaximumHistoryCount)"
+          }
+          if ($PSDefaultParameterValues['Out-File:Encoding'] -ne 'utf8') {
+              throw 'Expected Out-File:Encoding default to be utf8'
+          }
+          if (-not $PSStyle.Progress.UseOSCIndicator) {
+              throw 'Expected UseOSCIndicator to be enabled on PS 7.2+ non-dumb terminal'
           }
 
           # Local shadowing inside a function must succeed and leave globals intact
@@ -138,14 +148,39 @@ jobs:
               throw "Local variable shadowing failed"
           }
 
-          # Static check: no AllScope or New-GlobalConstant in profile
-          $profileText = Get-Content -LiteralPath (Join-Path -Path $realDir -ChildPath 'Microsoft.PowerShell_profile.ps1') -Raw
-          if ($profileText -match 'AllScope|New-GlobalConstant') {
-              throw 'Profile must not use AllScope or New-GlobalConstant'
+          # Static check: no AllScope or New-GlobalConstant in profile or core
+          foreach ($name in @('Microsoft.PowerShell_profile.ps1', 'Import-EnvironmentProfile.ps1')) {
+              $text = Get-Content -LiteralPath (Join-Path -Path $realDir -ChildPath $name) -Raw
+              if ($text -match 'AllScope|New-GlobalConstant') {
+                  throw "$name must not use AllScope or New-GlobalConstant"
+              }
           }
           Write-Host 'Profile globals smoke test OK'
           EOF
           script -qec "pwsh -NoProfile -File '$tmp/smoke.ps1' '$(pwd)/powershell' '$tmp/ps-link'" /dev/null
+
+          # Verify downstream overlay can source Import-EnvironmentProfile.ps1 directly
+          cat > "$tmp/overlay.ps1" <<'EOF'
+          $ErrorActionPreference = 'Stop'
+          $realDir = (Resolve-Path -LiteralPath $args[0]).Path
+          $customUserRoot = $args[1]
+          $env:SSH_CONNECTION = '10.0.0.1 1 10.0.0.2 22'
+          $env:TERM = 'dumb'
+          $PSStyle.Progress.UseOSCIndicator = $false
+          New-Variable -Name 'PSUserRoot' -Value $customUserRoot -Option ReadOnly -Scope Global
+          . (Join-Path -Path $realDir -ChildPath 'Import-EnvironmentProfile.ps1')
+          if ($global:PSUserRoot -ne $customUserRoot) { throw 'Downstream PSUserRoot was overwritten' }
+          if ($global:PSEnvironmentRoot -ne $realDir) { throw 'PSEnvironmentRoot mismatch in overlay' }
+          if (-not $global:IsSshSession) { throw 'Expected IsSshSession to be $true' }
+          if ($null -ne (Get-Command -Name Set-ProfileVsEnvironment -ErrorAction Ignore)) {
+              throw 'Import-EnvironmentProfile.ps1 must not trigger or define standalone VS setup'
+          }
+          if ($PSStyle.Progress.UseOSCIndicator) {
+              throw 'UseOSCIndicator must stay disabled over SSH with TERM=dumb'
+          }
+          Write-Host 'Downstream Import-EnvironmentProfile overlay test OK'
+          EOF
+          script -qec "pwsh -NoProfile -File '$tmp/overlay.ps1' '$(pwd)/powershell' '$tmp'" /dev/null
 
       - name: Unit-test Test-SshSession.ps1 and Test-Interactive.ps1
         shell: bash
@@ -371,7 +406,7 @@ jobs:
           assert emitted_doc.get("$schema") == expected_schema
           res = emitted_doc["resources"][0]
           assert res["type"] == "Shmuelie.Dsc/SymbolicLinkList"
-          assert len(res["properties"]["Links"]) == 7
+          assert len(res["properties"]["Links"]) == 8
           print("DSC v3 YAML configs, dev-setup.json parity, and install.ps1 -EmitDscConfig OK")
           PY
 
