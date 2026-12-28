@@ -91,6 +91,62 @@ jobs:
             exit 1
           }
 
+      - name: Smoke-test PowerShell profile globals (no AllScope, reload-safe, symlink resolution)
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          ln -s "$(pwd)/powershell" "$tmp/ps-link"
+          cat > "$tmp/smoke.ps1" <<'EOF'
+          $ErrorActionPreference = 'Stop'
+          $realDir = (Resolve-Path -LiteralPath $args[0]).Path
+          $linkProfile = Join-Path -Path $args[1] -ChildPath 'Microsoft.PowerShell_profile.ps1'
+
+          . $linkProfile
+          # Reload in the same session must succeed without redefinition errors
+          . $linkProfile
+
+          foreach ($spec in @(
+              @{ Name = 'PSEnvironmentRoot'; Option = 'ReadOnly' },
+              @{ Name = 'PSUserRoot'; Option = 'ReadOnly' },
+              @{ Name = 'Paths'; Option = 'Constant' }
+          )) {
+              $var = Get-Variable -Name $spec.Name -Scope Global -ErrorAction Stop
+              if ($var.Options.HasFlag([System.Management.Automation.ScopedItemOptions]::AllScope)) {
+                  throw "$($spec.Name) must not have AllScope (got $($var.Options))"
+              }
+              if (-not $var.Options.HasFlag([System.Management.Automation.ScopedItemOptions]::$($spec.Option))) {
+                  throw "$($spec.Name) must have $($spec.Option) (got $($var.Options))"
+              }
+          }
+
+          if ($global:PSEnvironmentRoot -ne $realDir) {
+              throw "PSEnvironmentRoot mismatch: expected '$realDir', got '$($global:PSEnvironmentRoot)'"
+          }
+
+          # Local shadowing inside a function must succeed and leave globals intact
+          function Test-LocalShadow {
+              $paths = 'local-paths'
+              $PSUserRoot = 'local-user'
+              $PSEnvironmentRoot = 'local-env'
+              $CppSdkIncludes = 'local-cpp'
+              return @($paths, $PSUserRoot, $PSEnvironmentRoot, $CppSdkIncludes)
+          }
+          $shadowed = Test-LocalShadow
+          if ($shadowed[0] -ne 'local-paths' -or $global:PSEnvironmentRoot -ne $realDir) {
+              throw "Local variable shadowing failed"
+          }
+
+          # Static check: no AllScope or New-GlobalConstant in profile
+          $profileText = Get-Content -LiteralPath (Join-Path -Path $realDir -ChildPath 'Microsoft.PowerShell_profile.ps1') -Raw
+          if ($profileText -match 'AllScope|New-GlobalConstant') {
+              throw 'Profile must not use AllScope or New-GlobalConstant'
+          }
+          Write-Host 'Profile globals smoke test OK'
+          EOF
+          script -qec "pwsh -NoProfile -File '$tmp/smoke.ps1' '$(pwd)/powershell' '$tmp/ps-link'" /dev/null
+
   config-validation:
     name: Config, line-ending, and newline checks
     runs-on: ubuntu-latest

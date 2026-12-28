@@ -31,10 +31,27 @@ if ($null -eq (Get-Module -Name PSReadLine)) {
     Import-Module -Name PSReadLine -ErrorAction Ignore
 }
 
-# Resolve profile directory (preserving the profile folder alongside symlinks)
+# Resolve environment script directory (following directory symlinks) and user profile directory
+if (-not (Get-Variable -Name 'PSEnvironmentRoot' -Scope Global -ErrorAction Ignore)) {
+    $envRootItem = Get-Item -LiteralPath $PSScriptRoot -Force -ErrorAction Ignore
+    $resolvedEnvRoot = if ($null -ne $envRootItem -and $envRootItem.PSObject.Properties['ResolvedTarget'] -and $envRootItem.ResolvedTarget) {
+        $envRootItem.ResolvedTarget
+    } elseif ($null -ne $envRootItem -and $envRootItem.PSObject.Properties['Target'] -and $envRootItem.Target) {
+        $rawTarget = @($envRootItem.Target)[0]
+        if ([System.IO.Path]::IsPathRooted($rawTarget)) {
+            $rawTarget
+        } else {
+            [System.IO.Path]::GetFullPath((Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath $rawTarget))
+        }
+    } else {
+        $PSScriptRoot
+    }
+    New-Variable -Name 'PSEnvironmentRoot' -Value $resolvedEnvRoot -Option ReadOnly -Scope Global
+}
+
 $profileRoot = Split-Path -Path $PROFILE -Parent
 if (-not (Get-Variable -Name 'PSUserRoot' -Scope Global -ErrorAction Ignore)) {
-    New-Variable -Name 'PSUserRoot' -Value $profileRoot -Option Constant,AllScope -Scope Global
+    New-Variable -Name 'PSUserRoot' -Value $profileRoot -Option ReadOnly -Scope Global
 }
 
 # Import Shmuelie PowerShell modules on PowerShell 7.4+ Core when installed (see shmuelie/powershell-modules)
@@ -97,12 +114,11 @@ if ($isWindowsHost -and ($null -ne (Get-Module -Name 'Shmuelie.VisualStudio'))) 
                 $vsHostArch = if ($env:VSDEV_HOSTARCH) { $env:VSDEV_HOSTARCH } else { 'amd64' }
                 # Leave -Channel unbound so Set-VS<year> honors VSDEV_CHANNEL when set
                 & $vsCmdName -Architecture $vsArch -HostArchitecture $vsHostArch
-                if (($null -ne (Get-Command -Name New-GlobalConstant -ErrorAction Ignore)) -and
-                    $env:INCLUDE -and
+                if ($env:INCLUDE -and
                     -not (Get-Variable -Name 'CppSdkIncludes' -Scope Global -ErrorAction Ignore)) {
                     $sdkIncludes = @($env:INCLUDE -split [regex]::Escape($pathSep) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Resolve-Path)
                     if ($sdkIncludes.Count -gt 0) {
-                        New-GlobalConstant -Name 'CppSdkIncludes' -Value $sdkIncludes
+                        New-Variable -Name 'CppSdkIncludes' -Value $sdkIncludes -Option Constant -Scope Global
                     }
                 }
             }
@@ -112,11 +128,11 @@ if ($isWindowsHost -and ($null -ne (Get-Module -Name 'Shmuelie.VisualStudio'))) 
     }
 }
 
-if (($null -ne (Get-Command -Name New-GlobalConstant -ErrorAction Ignore)) -and
-    -not (Get-Variable -Name 'Paths' -Scope Global -ErrorAction Ignore)) {
-    $resolvedPaths = @($env:Path -split [regex]::Escape($pathSep) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Resolve-Path)
+if (-not (Get-Variable -Name 'Paths' -Scope Global -ErrorAction Ignore)) {
+    $pathEnv = [Environment]::GetEnvironmentVariable('PATH')
+    $resolvedPaths = @($pathEnv -split [regex]::Escape($pathSep) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Resolve-Path)
     if ($resolvedPaths.Count -gt 0) {
-        New-GlobalConstant -Name 'Paths' -Value $resolvedPaths
+        New-Variable -Name 'Paths' -Value $resolvedPaths -Option Constant -Scope Global
     }
 }
 

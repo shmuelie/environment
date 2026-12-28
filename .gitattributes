@@ -3,6 +3,7 @@
 
 # Enforce LF line endings for shell scripts, dotfiles, and repository configs
 *.sh text eol=lf
+*.ps1 text eol=lf
 *.json text eol=lf
 *.yaml text eol=lf
 *.yml text eol=lf
@@ -13,6 +14,7 @@ git/* text eol=lf
 htop/** text eol=lf
 mc/** text eol=lf
 nano/* text eol=lf
+powershell/* text eol=lf
 tmux/* text eol=lf
 .editorconfig text eol=lf
 .gitattributes text eol=lf
