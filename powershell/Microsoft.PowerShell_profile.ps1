@@ -121,20 +121,6 @@ if (-not (Get-Variable -Name 'Paths' -Scope Global -ErrorAction Ignore)) {
     }
 }
 
-# Import optional completions
-if ($null -ne (Get-Command -Name Import-ModuleSafe -ErrorAction Ignore)) {
-    if ($env:ChocolateyInstall) {
-        Import-ModuleSafe -Path (Join-Path -Path $env:ChocolateyInstall -ChildPath 'helpers' | Join-Path -ChildPath 'chocolateyProfile.psm1')
-    }
-    if (Get-Variable -Name 'repos' -Scope Global -ErrorAction Ignore) {
-        $vcpkgCompletion = Join-Path -Path $repos -ChildPath 'microsoft' |
-            Join-Path -ChildPath 'vcpkg' |
-            Join-Path -ChildPath 'scripts' |
-            Join-Path -ChildPath 'posh-vcpkg'
-        Import-ModuleSafe -Path $vcpkgCompletion
-    }
-}
-
 # Optional per-machine local profile overrides (untracked)
 $userRootVar = Get-Variable -Name 'PSUserRoot' -Scope Global -ErrorAction Ignore
 if ($null -ne $userRootVar -and $userRootVar.Value) {

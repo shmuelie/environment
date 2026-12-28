@@ -295,6 +295,58 @@ jobs:
           pwsh -NoProfile -NonInteractive -Command ". ./powershell/Test-Interactive.ps1; if (Test-Interactive) { throw 'NonInteractive must return false' }"
           echo '' | pwsh -NoProfile -Command ". ./powershell/Test-Interactive.ps1; if (Test-Interactive) { throw 'Redirected stdin must return false' }"
 
+      - name: Unit-test aliases and PSReadLine completions
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          cat > "$tmp/test-aliases-completions.ps1" <<'EOF'
+          $ErrorActionPreference = 'Stop'
+          $psDir = $args[0]
+          $tmpDir = $args[1]
+
+          # 1. Aliases: missing targets must not create aliases or error
+          . (Join-Path -Path $psDir -ChildPath 'Microsoft.PowerShell_aliases.ps1')
+          if (Get-Alias -Name 'cw' -ErrorAction Ignore) { throw 'cw alias should not exist when Set-Worktree is absent' }
+
+          # Define two target commands and re-source (idempotent)
+          function global:Set-Worktree { 'ok' }
+          function global:Start-Copilot { 'ok' }
+          . (Join-Path -Path $psDir -ChildPath 'Microsoft.PowerShell_aliases.ps1')
+          . (Join-Path -Path $psDir -ChildPath 'Microsoft.PowerShell_aliases.ps1')
+          if ((Get-Alias -Name 'cw' -ErrorAction Stop).Definition -ne 'Set-Worktree') { throw 'cw alias mismatch' }
+          if ((Get-Alias -Name 'copilot' -ErrorAction Stop).Definition -ne 'Start-Copilot') { throw 'copilot alias mismatch' }
+
+          # 2. PSReadLineConfig must not throw under redirected stdout/stdin
+          . (Join-Path -Path $psDir -ChildPath 'Microsoft.PowerShell_PSReadLineConfig.ps1')
+
+          # 3. Cache staleness helper: warm cache avoids respawn, stale/newer exe triggers refresh
+          $fakeExe = Join-Path -Path $tmpDir -ChildPath 'fake-cli'
+          $fakeCache = Join-Path -Path $tmpDir -ChildPath 'fake-cache.ps1'
+          Set-Content -LiteralPath $fakeExe -Value 'exe'
+          if (-not (Test-ProfileCompletionCacheStale -CachePath $fakeCache -ExecutablePath $fakeExe)) {
+              throw 'Missing cache must be stale'
+          }
+          Set-Content -LiteralPath $fakeCache -Value '# cached'
+          (Get-Item -LiteralPath $fakeExe).LastWriteTimeUtc = [datetime]::UtcNow.AddMinutes(-10)
+          (Get-Item -LiteralPath $fakeCache).LastWriteTimeUtc = [datetime]::UtcNow.AddMinutes(-1)
+          if (Test-ProfileCompletionCacheStale -CachePath $fakeCache -ExecutablePath $fakeExe) {
+              throw 'Fresh cache newer than exe must be a cache hit'
+          }
+          (Get-Item -LiteralPath $fakeCache).LastWriteTimeUtc = [datetime]::UtcNow.AddDays(-8)
+          if (-not (Test-ProfileCompletionCacheStale -CachePath $fakeCache -ExecutablePath $fakeExe)) {
+              throw 'Cache older than 7 days must be stale'
+          }
+          (Get-Item -LiteralPath $fakeCache).LastWriteTimeUtc = [datetime]::UtcNow.AddMinutes(-5)
+          (Get-Item -LiteralPath $fakeExe).LastWriteTimeUtc = [datetime]::UtcNow
+          if (-not (Test-ProfileCompletionCacheStale -CachePath $fakeCache -ExecutablePath $fakeExe)) {
+              throw 'Cache older than executable mtime must be stale'
+          }
+          Write-Host 'Aliases and PSReadLine completions unit tests OK'
+          EOF
+          echo '' | pwsh -NoProfile -File "$tmp/test-aliases-completions.ps1" "$(pwd)/powershell" "$tmp"
+
   config-validation:
     name: Config, line-ending, and newline checks
     runs-on: ubuntu-latest
@@ -406,7 +458,7 @@ jobs:
           assert emitted_doc.get("$schema") == expected_schema
           res = emitted_doc["resources"][0]
           assert res["type"] == "Shmuelie.Dsc/SymbolicLinkList"
-          assert len(res["properties"]["Links"]) == 8
+          assert len(res["properties"]["Links"]) == 9
           print("DSC v3 YAML configs, dev-setup.json parity, and install.ps1 -EmitDscConfig OK")
           PY
 
