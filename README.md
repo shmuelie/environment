@@ -15,7 +15,7 @@ Unix packages follow a GNU Stow-compatible layout mirroring `$HOME`:
 | `gh/` | `.config/gh/config.yml` | `$HOME` | Default Unix package (non-secret CLI prefs; never `hosts.yml`) |
 | `htop/` | `.config/htop/htoprc` | `$HOME` | Opt-in (`htop` rewrites `htoprc` on UI settings changes) |
 | `mc/` | `.config/mc/ini` | `$HOME` | Opt-in (`auto_save_setup=false`) |
-| `powershell/` | `Microsoft.PowerShell_profile.ps1`, `Import-EnvironmentProfile.ps1`, `Microsoft.PowerShell_prompt.ps1`, `Microsoft.PowerShell_PSReadLineConfig.ps1`, `Test-Interactive.ps1`, `Test-SshSession.ps1` | `Split-Path $PROFILE -Parent` | PowerShell package |
+| `powershell/` | `Microsoft.PowerShell_profile.ps1`, `Import-EnvironmentProfile.ps1`, `Microsoft.PowerShell_aliases.ps1`, `Microsoft.PowerShell_prompt.ps1`, `Microsoft.PowerShell_PSReadLineConfig.ps1`, `Test-Interactive.ps1`, `Test-SshSession.ps1` | `Split-Path $PROFILE -Parent` | PowerShell package |
 | `dsc/` | `dev-setup.dsc.yaml`, `modules.dsc.yaml` | — | Portable `Shmuelie.Dsc` v3 configurations |
 
 ## Prerequisites & Companion Repositories
