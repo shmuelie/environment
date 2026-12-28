@@ -129,7 +129,8 @@ if ($isWindowsHost -and ($null -ne (Get-Module -Name 'Shmuelie.VisualStudio'))) 
 }
 
 if (-not (Get-Variable -Name 'Paths' -Scope Global -ErrorAction Ignore)) {
-    $resolvedPaths = @($env:Path -split [regex]::Escape($pathSep) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Resolve-Path)
+    $pathEnv = [Environment]::GetEnvironmentVariable('PATH')
+    $resolvedPaths = @($pathEnv -split [regex]::Escape($pathSep) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Resolve-Path)
     if ($resolvedPaths.Count -gt 0) {
         New-Variable -Name 'Paths' -Value $resolvedPaths -Option Constant -Scope Global
     }
