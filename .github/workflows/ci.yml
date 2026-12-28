@@ -347,6 +347,92 @@ jobs:
           EOF
           echo '' | pwsh -NoProfile -File "$tmp/test-aliases-completions.ps1" "$(pwd)/powershell" "$tmp"
 
+      - name: Unit-test wtmux-statusbar.ps1 and wtmux/.wtmux.conf
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          cat > "$tmp/test-wtmux.ps1" <<'EOF'
+          $ErrorActionPreference = 'Stop'
+          $psDir = $args[0]
+          $wtmuxConf = $args[1]
+          $tmpDir = $args[2]
+
+          . (Join-Path -Path $psDir -ChildPath 'wtmux-statusbar.ps1')
+
+          # 1. ConvertTo-WtmuxMarkup escapes '#' and '%' before emitting #[...] directives
+          $esc = [string][char]0x1B
+          $bel = [string][char]0x07
+          $sample = "${esc}[93m100% #1${esc}[0m${esc}]9;9;`"C:\test`"${bel}${esc}[2K"
+          $markup = ConvertTo-WtmuxMarkup -Text $sample
+          if ($markup -ne '#[fg=colour11]100%% ##1#[default]') {
+              throw "Unexpected ConvertTo-WtmuxMarkup output: '$markup'"
+          }
+
+          # 2. Get-GitAnsiSegment renders branch, relation, counts, and override marker
+          $summary = [PSCustomObject]@{
+              IsGitRepo = $true; RepoName = 'demo'; Branch = 'main'; Upstream = 'origin/main'
+              AheadBy = 2; BehindBy = 1; UpstreamGone = $false; Operation = 'REBASE-i 1/2'
+              IndexAdded = 1; IndexModified = 2; IndexDeleted = 0
+              WorkingAdded = 0; WorkingModified = 3; WorkingDeleted = 1; Untracked = 2; Conflicts = 1
+          }
+          $segFull = Get-GitAnsiSegment -Summary $summary -CwdOverridden
+          if ($segFull -notmatch 'demo' -or $segFull -notmatch 'main' -or $segFull -notmatch 'REBASE-i 1/2' -or $segFull -notmatch '\+1 ~2 -0' -or $segFull -notmatch '\+2 ~3 -1' -or $segFull -notmatch '!1') {
+              throw "Get-GitAnsiSegment full mismatch: $segFull"
+          }
+          if ($segFull.IndexOf([char]0x21AA) -lt 0) {
+              throw 'Expected CwdOverridden marker in Get-GitAnsiSegment'
+          }
+          $segNoCounts = Get-GitAnsiSegment -Summary $summary -DisplayName 'custom' -IncludeCounts:$false
+          if ($segNoCounts -notmatch 'custom' -or $segNoCounts -match '\+1 ~2 -0') {
+              throw "Get-GitAnsiSegment without counts mismatch: $segNoCounts"
+          }
+
+          # 3. Test-WtmuxStatusBarOwner
+          $env:WTMUX = $null; $env:WTMUX_PANE = $null; $env:WTMUX_POPUP_CONTEXT = $null
+          if (Test-WtmuxStatusBarOwner) { throw 'Non-wtmux must not own status bar' }
+          $env:WTMUX = '/tmp/sock,99999,0'; $env:WTMUX_PANE = '%1'
+          if (-not (Test-WtmuxStatusBarOwner)) { throw 'Normal wtmux pane must own status bar' }
+          $env:WTMUX_POPUP_CONTEXT = "$($env:WTMUX)|$($env:WTMUX_PANE)"
+          if (Test-WtmuxStatusBarOwner) { throw 'Popup pane matching WTMUX|WTMUX_PANE must not own status bar' }
+
+          # 4. Set-WtmuxStatusBar skips non-owner and never caches failed writes
+          $fakeBinDir = Join-Path -Path $tmpDir -ChildPath 'bin'
+          New-Item -ItemType Directory -Path $fakeBinDir -Force | Out-Null
+          $fakeWtmux = Join-Path -Path $fakeBinDir -ChildPath 'wtmux'
+          $logFile = Join-Path -Path $tmpDir -ChildPath 'wtmux.log'
+          [System.IO.File]::WriteAllText($fakeWtmux, "#!/bin/sh`necho `"`$@`" >> `"$logFile`"`nexit 1`n", [System.Text.UTF8Encoding]::new($false))
+          chmod +x $fakeWtmux
+          $env:PATH = "${fakeBinDir}:$($env:PATH)"
+
+          # Non-owner must not invoke wtmux or create cache
+          Set-WtmuxStatusBar -Left 'ignored'
+          if (Test-Path -LiteralPath $logFile) { throw 'Non-owner must not invoke wtmux' }
+
+          # Owner with failing wtmux (sync and async) must not cache failures
+          $env:WTMUX_POPUP_CONTEXT = $null
+          Set-WtmuxStatusBar -Left 'first-sync'
+          Set-WtmuxStatusBar -Left 'first-sync'
+          $syncCalls = @(Get-Content -LiteralPath $logFile)
+          if ($syncCalls.Count -ne 2) { throw "Failed sync write was cached (expected 2 calls, got $($syncCalls.Count))" }
+
+          Set-WtmuxStatusBar -Right 'first-async' -Async
+          Start-Sleep -Milliseconds 300
+          Set-WtmuxStatusBar -Right 'first-async' -Async
+          Start-Sleep -Milliseconds 300
+          $allCalls = @(Get-Content -LiteralPath $logFile)
+          if ($allCalls.Count -ne 4) { throw "Failed async write was cached (expected 4 calls, got $($allCalls.Count))" }
+
+          # 5. wtmux/.wtmux.conf portability check (no hardcoded user/drive paths or raw backslashes in bind)
+          $confText = Get-Content -LiteralPath $wtmuxConf -Raw
+          if ($confText -match '[A-Za-z]:\\') { throw 'wtmux/.wtmux.conf must not contain hardcoded drive paths' }
+          if ($confText -notmatch 'bind P display-popup -E --pane-directory') { throw 'wtmux/.wtmux.conf missing portable popup binding' }
+
+          Write-Host 'wtmux unit tests OK'
+          EOF
+          pwsh -NoProfile -File "$tmp/test-wtmux.ps1" "$(pwd)/powershell" "$(pwd)/wtmux/.wtmux.conf" "$tmp"
+
   config-validation:
     name: Config, line-ending, and newline checks
     runs-on: ubuntu-latest
@@ -458,7 +544,15 @@ jobs:
           assert emitted_doc.get("$schema") == expected_schema
           res = emitted_doc["resources"][0]
           assert res["type"] == "Shmuelie.Dsc/SymbolicLinkList"
-          assert len(res["properties"]["Links"]) == 9
+          assert len(res["properties"]["Links"]) == 12
+
+          emitted_wtmux = subprocess.check_output(
+              ["pwsh", "-NoProfile", "-File", "./install.ps1", "-EmitDscConfig", "-Packages", "wtmux", "-HomeDir", "/tmp/h", "-ProfileDir", "/tmp/p"],
+              text=True,
+          )
+          wtmux_doc = yaml.safe_load(emitted_wtmux)
+          wtmux_links = wtmux_doc["resources"][0]["properties"]["Links"]
+          assert len(wtmux_links) == 1 and wtmux_links[0]["Path"].endswith(".wtmux.conf")
           print("DSC v3 YAML configs, dev-setup.json parity, and install.ps1 -EmitDscConfig OK")
           PY
 
