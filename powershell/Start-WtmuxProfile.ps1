@@ -41,6 +41,7 @@ if (-not $PSBoundParameters.ContainsKey('NoFallback')) {
 
 if (-not [string]::IsNullOrWhiteSpace($effectiveSession)) {
     $effectiveSession = [Environment]::ExpandEnvironmentVariables($effectiveSession).Trim()
+    $effectiveSession = $effectiveSession -replace '[^A-Za-z0-9_.-]', '_'
 }
 if ([string]::IsNullOrWhiteSpace($effectiveSession)) {
     $effectiveSession = 'pwsh'
@@ -56,6 +57,7 @@ if (-not [string]::IsNullOrWhiteSpace($Directory)) {
         Set-Location -LiteralPath $expandedDir
     }
 }
+$workingDir = (Get-Location).Path
 
 function Invoke-RawProfileCommand {
     param([string]$RawCommand)
@@ -66,48 +68,52 @@ function Invoke-RawProfileCommand {
         } else {
             & /bin/sh -c $RawCommand
         }
-        return $LASTEXITCODE
+        [Environment]::Exit([int]$LASTEXITCODE)
     }
 
-    $shellExe = if ($null -ne (Get-Command -Name 'pwsh' -CommandType Application -ErrorAction Ignore)) {
+    $shellExe = if ($null -ne (Get-Command -Name 'pwsh' -CommandType Application -ErrorAction Ignore | Select-Object -First 1)) {
         'pwsh'
     } else {
         'powershell.exe'
     }
     & $shellExe -NoLogo
-    return $LASTEXITCODE
+    [Environment]::Exit([int]$LASTEXITCODE)
 }
 
-$wtmuxExe = Get-Command -Name 'wtmux' -CommandType Application -ErrorAction Ignore
-$shouldFallback = $false
-$wtmuxExitCode = 1
-
-if ($null -eq $wtmuxExe) {
-    $shouldFallback = $true
+$alreadyInWtmux = -not [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable('WTMUX'))
+$wtmuxExe = if (-not $alreadyInWtmux) {
+    Get-Command -Name 'wtmux' -CommandType Application -ErrorAction Ignore | Select-Object -First 1
 } else {
-    $sessionName = "$effectiveSession-$PID"
-    $wtmuxArgs = @('new-session', '-s', $sessionName)
-    if (-not [string]::IsNullOrWhiteSpace($effectiveCommand)) {
-        $wtmuxArgs += $effectiveCommand
-    }
-
-    $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-    & $wtmuxExe.Source @wtmuxArgs
-    $wtmuxExitCode = $LASTEXITCODE
-    $stopwatch.Stop()
-
-    if ($wtmuxExitCode -eq 0) {
-        [Environment]::Exit(0)
-    }
-
-    if ($stopwatch.Elapsed.TotalSeconds -lt 3) {
-        $shouldFallback = $true
-    }
+    $null
 }
 
-if ($shouldFallback -and (-not $effectiveNoFallback)) {
-    $fallbackExit = Invoke-RawProfileCommand -RawCommand $effectiveCommand
-    [Environment]::Exit([int]$fallbackExit)
+if ($alreadyInWtmux -or ($null -eq $wtmuxExe)) {
+    if ($effectiveNoFallback) {
+        return
+    }
+    Invoke-RawProfileCommand -RawCommand $effectiveCommand
 }
 
-[Environment]::Exit([int]$wtmuxExitCode)
+$sessionName = "$effectiveSession-$PID"
+$wtmuxArgs = @('new-session', '-s', $sessionName)
+if (-not [string]::IsNullOrWhiteSpace($effectiveCommand)) {
+    $wtmuxArgs += @('-c', $effectiveCommand)
+}
+if (-not [string]::IsNullOrWhiteSpace($workingDir)) {
+    $wtmuxArgs += @('-d', $workingDir)
+}
+
+$stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+& $wtmuxExe.Source @wtmuxArgs
+$wtmuxExitCode = $LASTEXITCODE
+$stopwatch.Stop()
+
+if (($wtmuxExitCode -eq 0) -or ($stopwatch.Elapsed.TotalSeconds -ge 1)) {
+    [Environment]::Exit(0)
+}
+
+if ($effectiveNoFallback) {
+    return
+}
+
+Invoke-RawProfileCommand -RawCommand $effectiveCommand

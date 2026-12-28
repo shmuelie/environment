@@ -436,6 +436,132 @@ jobs:
           EOF
           pwsh -NoProfile -File "$tmp/test-wtmux.ps1" "$(pwd)/powershell" "$(pwd)/wtmux/.wtmux.conf" "$tmp"
 
+      - name: Unit-test Start-WtmuxProfile.ps1 (args, WTMUX guard, -NoFallback)
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          cat > "$tmp/test-start-wtmux-profile.ps1" <<'EOF'
+          $ErrorActionPreference = 'Stop'
+          $psDir = $args[0]
+          $tmpDir = $args[1]
+          $launcher = Join-Path -Path $psDir -ChildPath 'Start-WtmuxProfile.ps1'
+
+          $fakeBin = Join-Path -Path $tmpDir -ChildPath 'fakebin'
+          $workDir = Join-Path -Path $tmpDir -ChildPath 'work-dir'
+          New-Item -ItemType Directory -Path $fakeBin, $workDir -Force | Out-Null
+
+          $argsLog = Join-Path -Path $tmpDir -ChildPath 'wtmux-args.log'
+          $fallbackMarker = Join-Path -Path $tmpDir -ChildPath 'fallback.txt'
+          $fakeWtmux = Join-Path -Path $fakeBin -ChildPath 'wtmux'
+          $fakeLines = @(
+              '#!/bin/sh'
+              "printf '%s\n' `"`$@`" > `"$argsLog`""
+              'if [ -n "$FAKE_WTMUX_SLEEP" ]; then sleep "$FAKE_WTMUX_SLEEP"; fi'
+              'exit ${FAKE_WTMUX_EXIT:-0}'
+          )
+          [System.IO.File]::WriteAllText($fakeWtmux, ($fakeLines -join "`n") + "`n", [System.Text.UTF8Encoding]::new($false))
+          chmod +x $fakeWtmux
+
+          $origPath = $env:PATH
+          try {
+              $env:PATH = "${fakeBin}:${origPath}"
+              $env:WTMUX = $null
+              $env:WTMUX_PROFILE_SESSION = $null
+              $env:WTMUX_PROFILE_COMMAND = $null
+              $env:WTMUX_PROFILE_NOFALLBACK = $null
+              $env:FAKE_WTMUX_EXIT = '0'
+              $env:FAKE_WTMUX_SLEEP = $null
+
+              # 1. Passes -c and -d and sanitizes session base name
+              & pwsh -NoProfile -File $launcher -Session 'My Tab/1:test' -Command 'pwsh -NoLogo' -Directory $workDir
+              if ($LASTEXITCODE -ne 0) { throw "Expected exit 0, got $LASTEXITCODE" }
+              $logged = @(Get-Content -LiteralPath $argsLog)
+              if ($logged.Count -ne 7 -or
+                  $logged[0] -ne 'new-session' -or
+                  $logged[1] -ne '-s' -or
+                  ($logged[2] -notmatch '^My_Tab_1_test-\d+$') -or
+                  $logged[3] -ne '-c' -or
+                  $logged[4] -ne 'pwsh -NoLogo' -or
+                  $logged[5] -ne '-d' -or
+                  $logged[6] -ne $workDir) {
+                  throw "Unexpected wtmux args: $($logged -join ' | ')"
+              }
+
+              # 2. Omits -c when command is empty and defaults -d to current directory
+              Remove-Item -LiteralPath $argsLog -Force
+              Push-Location -LiteralPath $workDir
+              try {
+                  & pwsh -NoProfile -File $launcher -Session 'clean.name_1'
+                  if ($LASTEXITCODE -ne 0) { throw "Expected exit 0 without command, got $LASTEXITCODE" }
+              } finally {
+                  Pop-Location
+              }
+              $loggedNoCmd = @(Get-Content -LiteralPath $argsLog)
+              if ($loggedNoCmd.Count -ne 5 -or
+                  $loggedNoCmd[0] -ne 'new-session' -or
+                  $loggedNoCmd[1] -ne '-s' -or
+                  ($loggedNoCmd[2] -notmatch '^clean\.name_1-\d+$') -or
+                  $loggedNoCmd[3] -ne '-d' -or
+                  $loggedNoCmd[4] -ne $workDir) {
+                  throw "Unexpected no-command wtmux args: $($loggedNoCmd -join ' | ')"
+              }
+
+              # 3. $env:WTMUX set + -NoFallback returns to caller without invoking wtmux
+              Remove-Item -LiteralPath $argsLog -Force
+              $env:WTMUX = '/tmp/sock,1234,0'
+              $returned = $false
+              & $launcher -Session 'nested' -Command 'echo should-not-run' -NoFallback
+              $returned = $true
+              if (-not $returned) { throw '-NoFallback inside WTMUX must return to caller' }
+              if (Test-Path -LiteralPath $argsLog) { throw 'WTMUX nesting guard must not invoke wtmux' }
+
+              # 4. $env:WTMUX set without -NoFallback runs fallback and never invokes wtmux
+              & pwsh -NoProfile -File $launcher -Session 'nested' -Command "echo nested-fallback > '$fallbackMarker'"
+              if ($LASTEXITCODE -ne 0) { throw "Expected fallback exit 0, got $LASTEXITCODE" }
+              if (Test-Path -LiteralPath $argsLog) { throw 'WTMUX nesting guard must not invoke wtmux without -NoFallback' }
+              if (-not (Test-Path -LiteralPath $fallbackMarker)) { throw 'Expected fallback command to run inside WTMUX' }
+              Remove-Item -LiteralPath $fallbackMarker -Force
+              $env:WTMUX = $null
+
+              # 5. Fast non-zero failure + -NoFallback returns to caller without terminating process
+              $env:FAKE_WTMUX_EXIT = '1'
+              $returned = $false
+              & $launcher -Session 'fastfail' -Command 'echo no-fallback' -NoFallback
+              $returned = $true
+              if (-not $returned) { throw 'Fast failure with -NoFallback must return to caller' }
+
+              # 6. Fast non-zero failure without -NoFallback runs fallback
+              & pwsh -NoProfile -File $launcher -Session 'fastfail' -Command "echo fast-fallback > '$fallbackMarker'"
+              if ($LASTEXITCODE -ne 0) { throw "Expected fast-failure fallback exit 0, got $LASTEXITCODE" }
+              if (-not (Test-Path -LiteralPath $fallbackMarker)) { throw 'Expected fallback command on fast wtmux failure' }
+              Remove-Item -LiteralPath $fallbackMarker -Force
+
+              # 7. Real completed session (elapsed >= 1s, non-zero) exits 0 without fallback
+              $env:FAKE_WTMUX_SLEEP = '1.1'
+              & pwsh -NoProfile -File $launcher -Session 'completed' -Command "echo should-not-fallback > '$fallbackMarker'"
+              if ($LASTEXITCODE -ne 0) { throw "Expected exit 0 for completed session >= 1s, got $LASTEXITCODE" }
+              if (Test-Path -LiteralPath $fallbackMarker) { throw 'Completed session >= 1s must not run fallback' }
+              $env:FAKE_WTMUX_SLEEP = $null
+
+              # 8. Missing wtmux + -NoFallback returns cleanly to caller
+              $env:PATH = $origPath
+              $returned = $false
+              & $launcher -Session 'missing' -Command 'echo missing' -NoFallback
+              $returned = $true
+              if (-not $returned) { throw 'Missing wtmux with -NoFallback must return to caller' }
+          } finally {
+              $env:PATH = $origPath
+              $env:WTMUX = $null
+              $env:FAKE_WTMUX_EXIT = $null
+              $env:FAKE_WTMUX_SLEEP = $null
+          }
+
+          Write-Host 'Start-WtmuxProfile unit tests OK'
+          EOF
+          pwsh -NoProfile -File "$tmp/test-start-wtmux-profile.ps1" "$(pwd)/powershell" "$tmp"
+
       - name: Unit-test Write-EnvironmentPrompt (inline, SSH, wtmux, popup, resolvers)
         shell: bash
         run: |
