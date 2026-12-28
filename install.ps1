@@ -128,7 +128,7 @@ $mappings = @()
 if ($Packages -contains 'powershell') {
     $psSourceDir = Join-Path -Path $repoRoot -ChildPath 'powershell'
     foreach ($file in Get-ChildItem -LiteralPath $psSourceDir -Filter '*.ps1' -File | Sort-Object Name) {
-        if ($file.Name -eq 'Microsoft.PowerShell_paths.ps1' -or $file.Name -like '*.local') {
+        if ($file.Name -eq 'Microsoft.PowerShell_paths.ps1' -or $file.Name -like '*.local' -or $file.Name -like '*.local.*') {
             continue
         }
         $mappings += [pscustomobject]@{

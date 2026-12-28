@@ -15,12 +15,14 @@ resources:
       Repository: "[parameters('repository')]"
       Names:
         - Shmuelie.Utilities
-        - Shmuelie.Git
         - Shmuelie.DotNet
-        - Shmuelie.VisualStudio
-        - Shmuelie.Dsc
-        - Shmuelie.Copilot
-        - Shmuelie.Node
         - Shmuelie.PackageManagement
+        - Shmuelie.Git
+        - Shmuelie.Copilot
         - Shmuelie.DevTunnel
+        - Shmuelie.Node
+        - Shmuelie.Tui
+        - Shmuelie.VisualStudio
+        - Shmuelie.WinRT
         - Shmuelie.Windows
+        - Shmuelie.Dsc
