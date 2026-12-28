@@ -17,6 +17,7 @@ Unix packages follow a GNU Stow-compatible layout mirroring `$HOME`:
 | `mc/` | `.config/mc/ini` | `$HOME` | Opt-in (`auto_save_setup=false`) |
 | `powershell/` | `Microsoft.PowerShell_profile.ps1`, `Import-EnvironmentProfile.ps1`, `Microsoft.PowerShell_aliases.ps1`, `Microsoft.PowerShell_prompt.ps1`, `Microsoft.PowerShell_PSReadLineConfig.ps1`, `Test-Interactive.ps1`, `Test-SshSession.ps1`, `wtmux-statusbar.ps1`, `Start-WtmuxProfile.ps1`, `Start-WtmuxPopup.ps1` | `Split-Path $PROFILE -Parent` | PowerShell package |
 | `wtmux/` | `.wtmux.conf` | `$HOME` | Opt-in Windows [`wtmux`](https://github.com/shmuelie/windows-tmux) package (`./install.ps1 -Packages wtmux`) |
+| `copilot/` | `copilot-statusline.cmd`, `copilot-statusline.ps1`, `copilot-statusline.GitStatusSummary.ps1` | `$HOME/.copilot` | Opt-in Copilot CLI custom status line (`./install.ps1 -Packages copilot`) |
 | `dsc/` | `dev-setup.dsc.yaml`, `modules.dsc.yaml` | — | Portable `Shmuelie.Dsc` v3 configurations |
 
 ## Prerequisites & Companion Repositories
@@ -78,8 +79,8 @@ dev-setup check /tmp/dev-setup.resolved.json
 # Link PowerShell profile and Git configs, backing up conflicts
 ./install.ps1 -Backup
 
-# Also install optional Windows wtmux config (~/.wtmux.conf)
-./install.ps1 -Packages powershell,git,wtmux -Backup
+# Also install optional Windows wtmux (~/.wtmux.conf) and Copilot CLI statusline (~/.copilot/)
+./install.ps1 -Packages powershell,git,wtmux,copilot -Backup
 
 # Copy instead of symlinking (when Developer Mode / elevation is unavailable)
 ./install.ps1 -Copy -Backup
@@ -107,6 +108,23 @@ For Windows/PowerShell package updates, use `Update-AllPackages` from `Shmuelie.
 Update-AllPackages -WhatIf
 Update-AllPackages
 ```
+
+### Copilot CLI Custom Status Line (`copilot/`)
+
+Install the optional `copilot` package with `./install.ps1 -Packages copilot -Backup` (links `statusline.cmd`, `copilot-statusline.ps1`, and `copilot-statusline.GitStatusSummary.ps1` into `~/.copilot/`), then enable it in `~/.copilot/settings.json`:
+
+```json
+{
+  "statusLine": {
+    "command": "statusline.cmd"
+  }
+}
+```
+
+Optional customization:
+- Set `$env:COPILOT_STATUSLINE_PARENT_NAME_REPOS` to a comma-separated list of repository names that should display their enclosing folder name and omit working-tree change counts.
+- Create an untracked `~/.copilot/statusline.local.ps1` defining `Resolve-CopilotStatuslineRepo` for custom per-repo display/count rules.
+- Write an alternate directory path to `~/.copilot/statusline-cwd/<session_id>` to override the Git working directory shown for an active session.
 
 ## Machine-Specific Overrides
 

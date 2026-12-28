@@ -56,6 +56,9 @@ jobs:
           if (Test-Path -LiteralPath powershell) {
             $files += Get-ChildItem -Path powershell -Filter '*.ps1' -Recurse
           }
+          if (Test-Path -LiteralPath copilot) {
+            $files += Get-ChildItem -Path copilot -Filter '*.ps1' -Recurse
+          }
           if (Test-Path -LiteralPath install.ps1) {
             $files += Get-Item -LiteralPath install.ps1
           }
@@ -522,6 +525,109 @@ jobs:
           EOF
           pwsh -NoProfile -File "$tmp/test-prompt.ps1" "$(pwd)/powershell" "$(pwd)"
 
+      - name: Unit-test copilot/ status line package
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          cat > "$tmp/test-copilot-statusline.ps1" <<'EOF'
+          $ErrorActionPreference = 'Stop'
+          $repoDir = $args[0]
+          $tmpDir = $args[1]
+          $statuslineScript = Join-Path -Path $repoDir -ChildPath 'copilot' | Join-Path -ChildPath 'copilot-statusline.ps1'
+
+          # Create a temporary secondary git repo to test CWD override + large-repo hook
+          $parentBox = Join-Path -Path $tmpDir -ChildPath 'enclosing-folder'
+          $altRepo = Join-Path -Path $parentBox -ChildPath 'big-repo'
+          New-Item -ItemType Directory -Path $altRepo -Force | Out-Null
+          git -C $altRepo init -q -b main
+          git -C $altRepo config user.email 'ci@example.com'
+          git -C $altRepo config user.name 'CI'
+          Set-Content -LiteralPath (Join-Path -Path $altRepo -ChildPath 'a.txt') -Value 'hello'
+          git -C $altRepo add a.txt
+          git -C $altRepo commit -q -m 'init'
+          Set-Content -LiteralPath (Join-Path -Path $altRepo -ChildPath 'dirty.txt') -Value 'dirty'
+
+          # 1. Inline rendering with sample Copilot CLI JSON
+          $json1 = @{
+              cwd = $repoDir
+              session_id = 'sess-inline-1'
+              context_window = @{ used_percentage = 42 }
+              cost = @{ total_cost_usd = 0.25 }
+              ai_used = 1.5
+          } | ConvertTo-Json -Compress
+          $env:WTMUX = $null; $env:WTMUX_PANE = $null; $env:WTMUX_POPUP_CONTEXT = $null
+          $env:COPILOT_STATUSLINE_PARENT_NAME_REPOS = $null
+          $out1 = ($json1 | pwsh -NoProfile -File $statuslineScript) -join "`n"
+          if ($out1 -notmatch '42%' -or $out1 -notmatch '\$0\.25' -or $out1 -notmatch 'AIU: 1\.5') {
+              throw "Inline statusline mismatch: '$out1'"
+          }
+
+          # 2. Per-session CWD override (~/.copilot/statusline-cwd/<session_id>) + parent-name repo hook
+          $overrideDir = Join-Path -Path $HOME -ChildPath '.copilot' | Join-Path -ChildPath 'statusline-cwd'
+          New-Item -ItemType Directory -Path $overrideDir -Force | Out-Null
+          $overrideFile = Join-Path -Path $overrideDir -ChildPath 'sess-override-2'
+          try {
+              [System.IO.File]::WriteAllText($overrideFile, $altRepo, [System.Text.UTF8Encoding]::new($false))
+              $env:COPILOT_STATUSLINE_PARENT_NAME_REPOS = 'big-repo'
+              $json2 = @{
+                  cwd = $repoDir
+                  session_id = 'sess-override-2'
+                  context_window = @{ used_percentage = 90 }
+              } | ConvertTo-Json -Compress
+              $out2 = ($json2 | pwsh -NoProfile -File $statuslineScript) -join "`n"
+              if ($out2.IndexOf([char]0x21AA) -lt 0) { throw "Expected override marker in: '$out2'" }
+              if ($out2 -notmatch 'enclosing-folder') { throw "Expected parent folder name in: '$out2'" }
+              if ($out2 -match '\+1 ~0 -0') { throw "Expected change counts suppressed in: '$out2'" }
+          } finally {
+              Remove-Item -LiteralPath $overrideFile -Force -ErrorAction Ignore
+              $env:COPILOT_STATUSLINE_PARENT_NAME_REPOS = $null
+          }
+
+          # 3. Fault isolation on bad segment payloads
+          $json3 = @{
+              cwd = $repoDir
+              session_id = 'sess-fault-3'
+              context_window = @{ bad = 'data' }
+              cost = @{ bad = 'data' }
+              ai_used = @{ bad = 'data' }
+          } | ConvertTo-Json -Compress
+          $out3 = ($json3 | pwsh -NoProfile -File $statuslineScript) -join "`n"
+          if ($out3 -notmatch 'ctx: \?' -or $out3 -notmatch 'cost: \?' -or $out3 -notmatch 'AIU: \?') {
+              throw "Fault isolation placeholders missing: '$out3'"
+          }
+
+          # 4. wtmux owner pushes to status-left/status-right and emits blank footer; popup stays inline
+          $fakeBin = Join-Path -Path $tmpDir -ChildPath 'fakebin'
+          New-Item -ItemType Directory -Path $fakeBin -Force | Out-Null
+          $wtmuxLog = Join-Path -Path $tmpDir -ChildPath 'copilot-wtmux.log'
+          $fakeWtmux = Join-Path -Path $fakeBin -ChildPath 'wtmux'
+          [System.IO.File]::WriteAllText($fakeWtmux, "#!/bin/sh`necho `"`$@`" >> `"$wtmuxLog`"`nexit 0`n", [System.Text.UTF8Encoding]::new($false))
+          chmod +x $fakeWtmux
+          $origPath = $env:PATH
+          try {
+              $env:PATH = "${fakeBin}:${origPath}"
+              $env:WTMUX = '/tmp/s,88888,7'; $env:WTMUX_PANE = '%4'; $env:WTMUX_POPUP_CONTEXT = $null
+              $outWtmux = ($json1 | pwsh -NoProfile -File $statuslineScript) -join "`n"
+              if (-not [string]::IsNullOrEmpty($outWtmux)) { throw "Expected blank footer in wtmux owner mode, got: '$outWtmux'" }
+              if (-not (Test-Path -LiteralPath $wtmuxLog)) { throw 'Expected wtmux status update call' }
+
+              Remove-Item -LiteralPath $wtmuxLog -Force
+              $env:WTMUX_POPUP_CONTEXT = "$($env:WTMUX)|$($env:WTMUX_PANE)"
+              $outPopup = ($json1 | pwsh -NoProfile -File $statuslineScript) -join "`n"
+              if ($outPopup -notmatch '42%' -or (Test-Path -LiteralPath $wtmuxLog)) {
+                  throw "Popup shell must render inline without calling wtmux: '$outPopup'"
+              }
+          } finally {
+              $env:PATH = $origPath
+              $env:WTMUX = $null; $env:WTMUX_PANE = $null; $env:WTMUX_POPUP_CONTEXT = $null
+          }
+
+          Write-Host 'Copilot statusline unit tests OK'
+          EOF
+          pwsh -NoProfile -File "$tmp/test-copilot-statusline.ps1" "$(pwd)" "$tmp"
+
   config-validation:
     name: Config, line-ending, and newline checks
     runs-on: ubuntu-latest
@@ -642,6 +748,15 @@ jobs:
           wtmux_doc = yaml.safe_load(emitted_wtmux)
           wtmux_links = wtmux_doc["resources"][0]["properties"]["Links"]
           assert len(wtmux_links) == 1 and wtmux_links[0]["Path"].endswith(".wtmux.conf")
+
+          emitted_copilot = subprocess.check_output(
+              ["pwsh", "-NoProfile", "-File", "./install.ps1", "-EmitDscConfig", "-Packages", "copilot", "-HomeDir", "/tmp/h", "-ProfileDir", "/tmp/p"],
+              text=True,
+          )
+          copilot_doc = yaml.safe_load(emitted_copilot)
+          copilot_links = copilot_doc["resources"][0]["properties"]["Links"]
+          copilot_names = {p["Path"].replace("\\", "/").split("/")[-1] for p in copilot_links}
+          assert copilot_names == {"statusline.cmd", "copilot-statusline.ps1", "copilot-statusline.GitStatusSummary.ps1"}, f"Unexpected copilot links: {copilot_names}"
           print("DSC v3 YAML configs, dev-setup.json parity, and install.ps1 -EmitDscConfig OK")
           PY
 

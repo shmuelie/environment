@@ -8,7 +8,7 @@
     untracked machine-local override files.
 .PARAMETER Packages
     Packages to install. Defaults to @('powershell', 'git'). Optional Windows
-    packages: 'wtmux'.
+    packages: 'wtmux', 'copilot'.
 .PARAMETER HomeDir
     Target home directory for Git dotfiles. Defaults to $HOME.
 .PARAMETER ProfileDir
@@ -38,7 +38,7 @@
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
-    [ValidateSet('powershell', 'git', 'wtmux')]
+    [ValidateSet('powershell', 'git', 'wtmux', 'copilot')]
     [string[]]$Packages = @('powershell', 'git'),
 
     [ValidateNotNullOrEmpty()]
@@ -161,6 +161,25 @@ if ($Packages -contains 'wtmux') {
         $mappings += [pscustomobject]@{
             Source      = $file.FullName
             Destination = Join-Path -Path $HomeDir -ChildPath $file.Name
+        }
+    }
+}
+
+if ($Packages -contains 'copilot') {
+    $copilotSourceDir = Join-Path -Path $repoRoot -ChildPath 'copilot'
+    $copilotDestDir = Join-Path -Path $HomeDir -ChildPath '.copilot'
+    $copilotFileMap = @(
+        @{ SourceName = 'copilot-statusline.cmd'; DestName = 'statusline.cmd' }
+        @{ SourceName = 'copilot-statusline.ps1'; DestName = 'copilot-statusline.ps1' }
+        @{ SourceName = 'copilot-statusline.GitStatusSummary.ps1'; DestName = 'copilot-statusline.GitStatusSummary.ps1' }
+    )
+    foreach ($entry in $copilotFileMap) {
+        $srcPath = Join-Path -Path $copilotSourceDir -ChildPath $entry.SourceName
+        if (Test-Path -LiteralPath $srcPath) {
+            $mappings += [pscustomobject]@{
+                Source      = $srcPath
+                Destination = Join-Path -Path $copilotDestDir -ChildPath $entry.DestName
+            }
         }
     }
 }
