@@ -275,12 +275,19 @@ jobs:
           $cleared = Clear-StaleSshWtmuxEnvironment -ProcessId 100 -GetParentProcess { param($id) $treeLeaked[$id] }
           if ($cleared -or $env:WTMUX -ne '5678,0') { throw 'Non-SSH session must not clear WTMUX' }
 
-          # 8. Assert-CanElevate over SSH when unelevated -> throws
+          # 8. Assert-CanElevate over SSH when unelevated -> throws with base explanation + remediation
           $env:SSH_CONNECTION = '10.0.0.1 12345 10.0.0.2 22'
           function Test-IsElevated { return $false }
-          $threw = $false
-          try { Assert-CanElevate -Remediation 'Custom guidance' } catch { $threw = $_.Exception.Message -eq 'Custom guidance' }
-          if (-not $threw) { throw 'Assert-CanElevate must throw with custom remediation when unelevated over SSH' }
+          $customMsg = ''
+          try { Assert-CanElevate -Remediation 'Skip with -Exclude Foo.' } catch { $customMsg = $_.Exception.Message }
+          if (($customMsg -notmatch 'unelevated SSH session') -or ($customMsg -notmatch 'Skip with -Exclude Foo\.')) {
+              throw "Assert-CanElevate must preserve base explanation and append remediation, got: '$customMsg'"
+          }
+          $defaultMsg = ''
+          try { Assert-CanElevate } catch { $defaultMsg = $_.Exception.Message }
+          if (($defaultMsg -notmatch 'unelevated SSH session') -or ($defaultMsg -notmatch 'Reconnect with an elevated session')) {
+              throw "Assert-CanElevate default guidance mismatch, got: '$defaultMsg'"
+          }
 
           # 9. Test-Interactive: PTY true, POWERSHELL_NONINTERACTIVE=1/true false
           $env:POWERSHELL_NONINTERACTIVE = $null

@@ -55,12 +55,13 @@ function Assert-CanElevate {
     }
 
     if ((-not $isElevated) -and (Test-SshSession)) {
-        $message = if (-not [string]::IsNullOrWhiteSpace($Remediation)) {
-            $Remediation
+        $baseMessage = 'Elevation cannot prompt for UAC over an unelevated SSH session.'
+        $guidance = if (-not [string]::IsNullOrWhiteSpace($Remediation)) {
+            $Remediation.Trim()
         } else {
-            'Elevation cannot prompt for UAC over an unelevated SSH session. Reconnect with an elevated session or run the command on the local desktop.'
+            'Reconnect with an elevated session or run the command on the local desktop.'
         }
-        throw [System.InvalidOperationException]::new($message)
+        throw [System.InvalidOperationException]::new("$baseMessage $guidance")
     }
 }
 
