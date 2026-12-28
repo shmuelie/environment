@@ -35,12 +35,12 @@ if (Test-Path -LiteralPath $sshHelperScript) {
     . $sshHelperScript
 }
 
-$isSshSession = ($null -ne (Get-Command -Name Test-SshSession -ErrorAction Ignore)) -and [bool](Test-SshSession)
+$sshSessionDetected = ($null -ne (Get-Command -Name Test-SshSession -ErrorAction Ignore)) -and [bool](Test-SshSession)
 if (-not (Get-Variable -Name 'IsSshSession' -Scope Global -ErrorAction Ignore)) {
-    New-Variable -Name 'IsSshSession' -Value $isSshSession -Option ReadOnly -Scope Global
+    New-Variable -Name 'IsSshSession' -Value $sshSessionDetected -Option ReadOnly -Scope Global
 }
 
-if ($isSshSession -and ($null -ne (Get-Command -Name Clear-StaleSshWtmuxEnvironment -ErrorAction Ignore))) {
+if ($sshSessionDetected -and ($null -ne (Get-Command -Name Clear-StaleSshWtmuxEnvironment -ErrorAction Ignore))) {
     [void](Clear-StaleSshWtmuxEnvironment)
 }
 
@@ -71,7 +71,7 @@ if (($PSVersionTable.PSEdition -eq 'Core') -and ($PSVersionTable.PSVersion -ge [
 # Populate current Windows Terminal profile metadata on local Windows sessions
 $isWindowsHost = ($PSVersionTable.PSVersion.Major -le 5) -or $IsWindows
 if ($isWindowsHost -and
-    (-not $isSshSession) -and
+    (-not $sshSessionDetected) -and
     (-not [string]::IsNullOrWhiteSpace($env:WT_PROFILE_ID)) -and
     (-not (Get-Variable -Name 'WTProfile' -Scope Global -ErrorAction Ignore)) -and
     ($null -ne (Get-Command -Name 'Shmuelie.Windows\Get-WindowsTerminalProfile' -ErrorAction Ignore))) {
@@ -139,7 +139,7 @@ if (Test-Path -LiteralPath $promptScript) {
 if (($PSVersionTable.PSVersion -ge [version]'7.2') -and
     ($null -ne (Get-Variable -Name 'PSStyle' -ErrorAction Ignore)) -and
     ($null -ne $PSStyle.Progress)) {
-    $isDumbSshTerm = $isSshSession -and ($env:TERM -eq 'dumb')
+    $isDumbSshTerm = $sshSessionDetected -and ($env:TERM -eq 'dumb')
     if (-not $isDumbSshTerm) {
         $PSStyle.Progress.UseOSCIndicator = $true
     }
