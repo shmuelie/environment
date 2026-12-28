@@ -321,8 +321,18 @@ jobs:
           if ((Get-Alias -Name 'cw' -ErrorAction Stop).Definition -ne 'Set-Worktree') { throw 'cw alias mismatch' }
           if ((Get-Alias -Name 'copilot' -ErrorAction Stop).Definition -ne 'Start-Copilot') { throw 'copilot alias mismatch' }
 
-          # 2. PSReadLineConfig must not throw under redirected stdout/stdin
+          # 2. PSReadLineConfig must not throw under redirected stdout/stdin or ArgumentException
           . (Join-Path -Path $psDir -ChildPath 'Microsoft.PowerShell_PSReadLineConfig.ps1')
+
+          & {
+              $ErrorActionPreference = 'Stop'
+              function Set-PSReadLineOption {
+                  param($PredictionViewStyle, $PredictionSource, [switch]$ShowToolTips)
+                  $null = $PredictionViewStyle, $PredictionSource, $ShowToolTips
+                  throw [System.ArgumentException]::new('The predictive suggestion feature cannot be enabled because the console output is redirected.')
+              }
+              . (Join-Path -Path $psDir -ChildPath 'Microsoft.PowerShell_PSReadLineConfig.ps1')
+          }
 
           # 3. Cache staleness helper: warm cache avoids respawn, stale/newer exe triggers refresh
           $fakeExe = Join-Path -Path $tmpDir -ChildPath 'fake-cli'
@@ -349,6 +359,7 @@ jobs:
           Write-Host 'Aliases and PSReadLine completions unit tests OK'
           EOF
           echo '' | pwsh -NoProfile -File "$tmp/test-aliases-completions.ps1" "$(pwd)/powershell" "$tmp"
+          pwsh -NoProfile -NonInteractive -Command "\$ErrorActionPreference = 'Stop'; . ./powershell/Import-EnvironmentProfile.ps1" | cat >/dev/null
 
       - name: Unit-test wtmux-statusbar.ps1 and wtmux/.wtmux.conf
         shell: bash
