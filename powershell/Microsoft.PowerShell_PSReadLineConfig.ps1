@@ -8,6 +8,8 @@ if ($null -ne $psReadLineOptions) {
             Write-Verbose "PSReadLine PredictionViewStyle skipped: $_"
         } catch [System.NotSupportedException] {
             Write-Verbose "PSReadLine PredictionViewStyle unsupported: $_"
+        } catch [System.ArgumentException] {
+            Write-Verbose "PSReadLine PredictionViewStyle redirected/non-VT: $_"
         }
     }
     if ($psReadLineOptions.ContainsKey('PredictionSource')) {
@@ -23,6 +25,8 @@ if ($null -ne $psReadLineOptions) {
             Write-Verbose "PSReadLine PredictionSource skipped: $_"
         } catch [System.NotSupportedException] {
             Write-Verbose "PSReadLine PredictionSource unsupported: $_"
+        } catch [System.ArgumentException] {
+            Write-Verbose "PSReadLine PredictionSource redirected/non-VT: $_"
         }
     }
     if ($psReadLineOptions.ContainsKey('ShowToolTips')) {
@@ -32,6 +36,8 @@ if ($null -ne $psReadLineOptions) {
             Write-Verbose "PSReadLine ShowToolTips skipped: $_"
         } catch [System.NotSupportedException] {
             Write-Verbose "PSReadLine ShowToolTips unsupported: $_"
+        } catch [System.ArgumentException] {
+            Write-Verbose "PSReadLine ShowToolTips redirected/non-VT: $_"
         }
     }
 }
