@@ -232,6 +232,8 @@ jobs:
 
           # 7. Clear-StaleSshWtmuxEnvironment: non-SSH -> preserved
           $env:SSH_CONNECTION = $null
+          $env:SSH_CLIENT = $null
+          $env:SSH_TTY = $null
           $cleared = Clear-StaleSshWtmuxEnvironment -ProcessId 100 -GetParentProcess { param($id) $treeLeaked[$id] }
           if ($cleared -or $env:WTMUX -ne '5678,0') { throw 'Non-SSH session must not clear WTMUX' }
 
