@@ -16,6 +16,7 @@ mc/** text eol=lf
 nano/* text eol=lf
 powershell/* text eol=lf
 tmux/* text eol=lf
+wtmux/* text eol=lf
 .editorconfig text eol=lf
 .gitattributes text eol=lf
 .gitignore text eol=lf

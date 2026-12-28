@@ -7,7 +7,8 @@
     Supports native -WhatIf and -Confirm via ShouldProcess and preserves
     untracked machine-local override files.
 .PARAMETER Packages
-    Packages to install. Defaults to @('powershell', 'git').
+    Packages to install. Defaults to @('powershell', 'git'). Optional Windows
+    packages: 'wtmux'.
 .PARAMETER HomeDir
     Target home directory for Git dotfiles. Defaults to $HOME.
 .PARAMETER ProfileDir
@@ -37,7 +38,7 @@
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
-    [ValidateSet('powershell', 'git')]
+    [ValidateSet('powershell', 'git', 'wtmux')]
     [string[]]$Packages = @('powershell', 'git'),
 
     [ValidateNotNullOrEmpty()]
@@ -141,7 +142,20 @@ if ($Packages -contains 'powershell') {
 if ($Packages -contains 'git') {
     $gitSourceDir = Join-Path -Path $repoRoot -ChildPath 'git'
     foreach ($file in Get-ChildItem -LiteralPath $gitSourceDir -File -Force | Sort-Object Name) {
-        if ($file.Name -like '*.local') {
+        if ($file.Name -like '*.local' -or $file.Name -like '*.local.*') {
+            continue
+        }
+        $mappings += [pscustomobject]@{
+            Source      = $file.FullName
+            Destination = Join-Path -Path $HomeDir -ChildPath $file.Name
+        }
+    }
+}
+
+if ($Packages -contains 'wtmux') {
+    $wtmuxSourceDir = Join-Path -Path $repoRoot -ChildPath 'wtmux'
+    foreach ($file in Get-ChildItem -LiteralPath $wtmuxSourceDir -File -Force | Sort-Object Name) {
+        if ($file.Name -like '*.local' -or $file.Name -like '*.local.*') {
             continue
         }
         $mappings += [pscustomobject]@{
