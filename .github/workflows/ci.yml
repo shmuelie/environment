@@ -433,6 +433,95 @@ jobs:
           EOF
           pwsh -NoProfile -File "$tmp/test-wtmux.ps1" "$(pwd)/powershell" "$(pwd)/wtmux/.wtmux.conf" "$tmp"
 
+      - name: Unit-test Write-EnvironmentPrompt (inline, SSH, wtmux, popup, resolvers)
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          cat > "$tmp/test-prompt.ps1" <<'EOF'
+          $ErrorActionPreference = 'Stop'
+          $psDir = $args[0]
+          $repoDir = $args[1]
+
+          $script:CapturedHost = New-Object System.Text.StringBuilder
+          function Write-Host {
+              param([object]$Object, [switch]$NoNewline, $ForegroundColor)
+              $null = $ForegroundColor
+              [void]$script:CapturedHost.Append("$Object")
+              if (-not $NoNewline) { [void]$script:CapturedHost.Append("`n") }
+          }
+
+          $script:MockSummary = [PSCustomObject]@{
+              IsGitRepo = $true; RepoName = 'environment'; Branch = 'feature'; Upstream = 'origin/feature'
+              WorktreePath = $repoDir; AheadBy = 1; BehindBy = 0; UpstreamGone = $false; Operation = ''
+              IndexAdded = 2; IndexModified = 0; IndexDeleted = 0
+              WorkingAdded = 0; WorkingModified = 1; WorkingDeleted = 0; Untracked = 0; Conflicts = 0
+          }
+          function Get-GitStatusSummary { return $script:MockSummary }
+          function Format-GitStatusSegment {
+              param($Status, [bool]$ShowChangeCounts = $true)
+              if ($ShowChangeCounts) { return "[$($Status.Branch) +$($Status.IndexAdded)]" }
+              return "[$($Status.Branch)]"
+          }
+
+          . (Join-Path -Path $psDir -ChildPath 'Microsoft.PowerShell_prompt.ps1')
+
+          $script:WtmuxCalls = New-Object 'System.Collections.Generic.List[object]'
+          function Set-WtmuxStatusBar {
+              param([string]$Left, [string]$Right, [switch]$Async)
+              $script:WtmuxCalls.Add([PSCustomObject]@{ Left = $Left; Right = $Right; Async = [bool]$Async })
+          }
+
+          Push-Location -LiteralPath $repoDir
+          try {
+              # 1. Standalone inline prompt with custom resolvers
+              $env:SSH_CONNECTION = $null; $env:SSH_CLIENT = $null; $env:SSH_TTY = $null
+              $env:WTMUX = $null; $env:WTMUX_PANE = $null; $env:WTMUX_POPUP_CONTEXT = $null; $env:TMUX = $null
+              $script:CapturedHost.Clear() | Out-Null
+              $res = Write-EnvironmentPrompt -RepoDisplayNameResolver { param($s) "custom-$($s.RepoName)" } -ShowChangeCountsResolver { $false }
+              $out = $script:CapturedHost.ToString()
+              if ($res -ne ' ') { throw "Prompt must return space" }
+              if ($out -notmatch 'custom-environment \[feature\]\$') { throw "Inline resolver output mismatch: '$out'" }
+              if ($script:WtmuxCalls.Count -ne 0) { throw 'Non-wtmux must not call Set-WtmuxStatusBar' }
+
+              # 2. SSH prefix
+              $env:SSH_CONNECTION = '10.0.0.1 1 10.0.0.2 22'
+              $env:COMPUTERNAME = "devbox`a01"
+              $script:CapturedHost.Clear() | Out-Null
+              [void](prompt)
+              $outSsh = $script:CapturedHost.ToString()
+              if (-not $outSsh.StartsWith('[devbox01] ')) { throw "Expected sanitized SSH prefix, got: '$outSsh'" }
+
+              # 3. wtmux status-bar owner: pushes Git to status-left + extra to status-right, omits inline Git, renders root separator
+              $env:SSH_CONNECTION = $null
+              $env:WTMUX = '/tmp/s,123,0'; $env:WTMUX_PANE = '%1'; $env:WTMUX_POPUP_CONTEXT = $null
+              $script:CapturedHost.Clear() | Out-Null
+              $script:WtmuxCalls.Clear()
+              [void](Write-EnvironmentPrompt -ExtraRightStatusSegments { 'EXTRA#1' })
+              $outWtmux = $script:CapturedHost.ToString()
+              $dirSep = [string][System.IO.Path]::DirectorySeparatorChar
+              if ($outWtmux -ne "${dirSep}$") { throw "Expected worktree-root separator inline in wtmux, got: '$outWtmux'" }
+              if ($script:WtmuxCalls.Count -ne 1 -or (-not $script:WtmuxCalls[0].Async)) { throw 'Expected 1 async Set-WtmuxStatusBar call' }
+              if ($script:WtmuxCalls[0].Left -notmatch 'environment' -or $script:WtmuxCalls[0].Right -notmatch 'EXTRA##1') {
+                  throw "Unexpected wtmux status bar payload: Left='$($script:WtmuxCalls[0].Left)' Right='$($script:WtmuxCalls[0].Right)'"
+              }
+
+              # 4. wtmux popup shell: stays inline and does not call Set-WtmuxStatusBar
+              $env:WTMUX_POPUP_CONTEXT = "$($env:WTMUX)|$($env:WTMUX_PANE)"
+              $script:CapturedHost.Clear() | Out-Null
+              $script:WtmuxCalls.Clear()
+              [void](prompt)
+              $outPopup = $script:CapturedHost.ToString()
+              if ($outPopup -notmatch 'environment \[feature \+2\]\$') { throw "Popup prompt must render inline: '$outPopup'" }
+              if ($script:WtmuxCalls.Count -ne 0) { throw 'Popup prompt must not touch parent wtmux status bar' }
+          } finally {
+              Pop-Location
+          }
+          Write-Host 'Write-EnvironmentPrompt unit tests OK'
+          EOF
+          pwsh -NoProfile -File "$tmp/test-prompt.ps1" "$(pwd)/powershell" "$(pwd)"
+
   config-validation:
     name: Config, line-ending, and newline checks
     runs-on: ubuntu-latest

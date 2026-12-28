@@ -74,7 +74,7 @@ function Get-GitAnsiSegment {
         ''
     }
 
-    $repoLabel = if (-not [string]::IsNullOrWhiteSpace($DisplayName)) {
+    $repoLabel = if ($PSBoundParameters.ContainsKey('DisplayName')) {
         $DisplayName
     } else {
         $Summary.RepoName
