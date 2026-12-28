@@ -25,7 +25,7 @@ function Set-ProfileVsEnvironment {
     .DESCRIPTION
         Honors Start-DevShell handoff variables (VSDEV_VERSION, VSDEV_CHANNEL,
         VSDEV_ARCH, VSDEV_HOSTARCH) and skips initialization when version is
-        'none', 'skip', or '0'. Sets non-AllScope $global:CppSdkIncludes.
+        'none', 'skip', or '0'. Sets the global constant CppSdkIncludes.
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
