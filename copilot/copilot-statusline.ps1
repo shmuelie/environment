@@ -93,6 +93,18 @@ function Get-VisibleLength {
     return $stripped.Length
 }
 
+function Format-CompactTokenCount {
+    param([double]$Tokens)
+    $inv = [System.Globalization.CultureInfo]::InvariantCulture
+    if ($Tokens -ge 1000000.0) {
+        return ($Tokens / 1000000.0).ToString('0.#', $inv) + 'M'
+    }
+    if ($Tokens -ge 1000.0) {
+        return ($Tokens / 1000.0).ToString('0.#', $inv) + 'k'
+    }
+    return ([Math]::Round($Tokens)).ToString('0', $inv)
+}
+
 function Format-GitSegmentFallback {
     param(
         $Summary,
@@ -236,7 +248,17 @@ if ($null -ne $payload -and $payload.PSObject.Properties['context_window'] -and 
     try {
         $cw = $payload.context_window
         $pct = $null
-        if ($cw.PSObject.Properties['used_percentage'] -and $null -ne $cw.used_percentage) {
+        $hasCurrentTokens = $cw.PSObject.Properties['current_context_tokens'] -and
+            $null -ne $cw.current_context_tokens -and
+            $cw.PSObject.Properties['displayed_context_limit'] -and
+            $null -ne $cw.displayed_context_limit -and
+            ([double]$cw.displayed_context_limit -gt 0)
+
+        if ($cw.PSObject.Properties['current_context_used_percentage'] -and $null -ne $cw.current_context_used_percentage) {
+            $pct = [double]$cw.current_context_used_percentage
+        } elseif ($hasCurrentTokens) {
+            $pct = ([double]$cw.current_context_tokens / [double]$cw.displayed_context_limit) * 100.0
+        } elseif ($cw.PSObject.Properties['used_percentage'] -and $null -ne $cw.used_percentage) {
             $pct = [double]$cw.used_percentage
         } elseif ($cw.PSObject.Properties['used_tokens'] -and $cw.PSObject.Properties['total_tokens'] -and ([double]$cw.total_tokens -gt 0)) {
             $pct = ([double]$cw.used_tokens / [double]$cw.total_tokens) * 100.0
@@ -266,7 +288,14 @@ if ($null -ne $payload -and $payload.PSObject.Properties['context_window'] -and 
         $barColor = if ($clamped -ge 85.0) { $cRed } elseif ($clamped -ge 60.0) { $cYellow } else { $cGreen }
         $bar = ($symFull * $filledCount) + ($symEmpty * $emptyCount)
         $pctText = '{0:0}%' -f $clamped
-        $ctxSegment = "${barColor}${bar} ${pctText}${reset}"
+        $tokenSuffix = if ($hasCurrentTokens) {
+            $usedCompact = Format-CompactTokenCount -Tokens ([double]$cw.current_context_tokens)
+            $limitCompact = Format-CompactTokenCount -Tokens ([double]$cw.displayed_context_limit)
+            " ctx: ${usedCompact}/${limitCompact}"
+        } else {
+            ''
+        }
+        $ctxSegment = "${barColor}${bar} ${pctText}${tokenSuffix}${reset}"
     } catch {
         $ctxSegment = "${cRed}ctx: ?${reset}"
     }
@@ -277,20 +306,51 @@ $costSegment = ''
 if ($null -ne $payload -and $payload.PSObject.Properties['cost'] -and $null -ne $payload.cost) {
     try {
         $costObj = $payload.cost
-        $costUsd = $null
+        $inv = [System.Globalization.CultureInfo]::InvariantCulture
         if ($costObj -is [ValueType] -or $costObj -is [string]) {
             $costUsd = [double]$costObj
-        } elseif ($costObj.PSObject.Properties['total_cost_usd'] -and $null -ne $costObj.total_cost_usd) {
-            $costUsd = [double]$costObj.total_cost_usd
-        } elseif ($costObj.PSObject.Properties['total_premium_requests'] -and $null -ne $costObj.total_premium_requests) {
-            $prem = [double]$costObj.total_premium_requests
-            $costSegment = "${cCyan}$('{0:0.##}' -f $prem) req${reset}"
+            if ($costUsd -gt 0) {
+                $costSegment = "${cCyan}`$$($costUsd.ToString('0.00', $inv))${reset}"
+            }
         } else {
-            throw 'Unrecognized cost payload'
-        }
+            $recognized = $false
+            $costParts = New-Object 'System.Collections.Generic.List[string]'
 
-        if ($null -ne $costUsd) {
-            $costSegment = "${cCyan}`$$('{0:0.00}' -f $costUsd)${reset}"
+            if ($costObj.PSObject.Properties['total_cost_usd'] -and $null -ne $costObj.total_cost_usd) {
+                $recognized = $true
+                $costUsd = [double]$costObj.total_cost_usd
+                if ($costUsd -gt 0) {
+                    $costParts.Add("`$$($costUsd.ToString('0.00', $inv))")
+                }
+            }
+
+            if ($costObj.PSObject.Properties['total_premium_requests'] -and $null -ne $costObj.total_premium_requests) {
+                $recognized = $true
+                $prem = [double]$costObj.total_premium_requests
+                if ($prem -gt 0) {
+                    $reqUnit = if ($prem -eq 1.0) { 'req' } else { 'reqs' }
+                    $costParts.Add("$($prem.ToString('0.##', $inv)) $reqUnit")
+                }
+            }
+
+            $hasAdded = $costObj.PSObject.Properties['total_lines_added'] -and $null -ne $costObj.total_lines_added
+            $hasRemoved = $costObj.PSObject.Properties['total_lines_removed'] -and $null -ne $costObj.total_lines_removed
+            if ($hasAdded -or $hasRemoved) {
+                $recognized = $true
+                $added = if ($hasAdded) { [int][Math]::Round([double]$costObj.total_lines_added) } else { 0 }
+                $removed = if ($hasRemoved) { [int][Math]::Round([double]$costObj.total_lines_removed) } else { 0 }
+                if (($added + $removed) -gt 0) {
+                    $costParts.Add("+${added}/-${removed} lines")
+                }
+            }
+
+            if (-not $recognized) {
+                throw 'Unrecognized cost payload'
+            }
+
+            if ($costParts.Count -gt 0) {
+                $costSegment = "${cCyan}$($costParts -join ', ')${reset}"
+            }
         }
     } catch {
         $costSegment = "${cRed}cost: ?${reset}"
@@ -302,16 +362,25 @@ $aiSegment = ''
 if ($null -ne $payload -and $payload.PSObject.Properties['ai_used'] -and $null -ne $payload.ai_used) {
     try {
         $aiVal = $payload.ai_used
-        $aiNum = if ($aiVal -is [ValueType] -or $aiVal -is [string]) {
-            [double]$aiVal
+        $inv = [System.Globalization.CultureInfo]::InvariantCulture
+        $aiText = $null
+        if ($aiVal -is [ValueType] -or $aiVal -is [string]) {
+            $aiNum = [double]$aiVal
+            $aiText = $aiNum.ToString('0.##', $inv)
+        } elseif ($aiVal.PSObject.Properties['formatted'] -and (-not [string]::IsNullOrWhiteSpace("$($aiVal.formatted)"))) {
+            $aiText = "$($aiVal.formatted)".Trim()
         } elseif ($aiVal.PSObject.Properties['used'] -and $null -ne $aiVal.used) {
-            [double]$aiVal.used
+            $aiNum = [double]$aiVal.used
+            $aiText = $aiNum.ToString('0.##', $inv)
+        } elseif ($aiVal.PSObject.Properties['total_nano_aiu'] -and $null -ne $aiVal.total_nano_aiu) {
+            $aiNum = [double]$aiVal.total_nano_aiu / 1000000000.0
+            $aiText = $aiNum.ToString('0.##', $inv)
         } else {
             throw 'Unrecognized ai_used payload'
         }
-        $aiSegment = "${cMagenta}AIU: $('{0:0.##}' -f $aiNum)${reset}"
+        $aiSegment = "${cMagenta}AI Credits: ${aiText}${reset}"
     } catch {
-        $aiSegment = "${cRed}AIU: ?${reset}"
+        $aiSegment = "${cRed}AI Credits: ?${reset}"
     }
 }
 

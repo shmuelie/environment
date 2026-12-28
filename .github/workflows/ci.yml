@@ -560,8 +560,67 @@ jobs:
           $env:WTMUX = $null; $env:WTMUX_PANE = $null; $env:WTMUX_POPUP_CONTEXT = $null
           $env:COPILOT_STATUSLINE_PARENT_NAME_REPOS = $null
           $out1 = ($json1 | pwsh -NoProfile -File $statuslineScript) -join "`n"
-          if ($out1 -notmatch '42%' -or $out1 -notmatch '\$0\.25' -or $out1 -notmatch 'AIU: 1\.5') {
+          if ($out1 -notmatch '42%' -or $out1 -notmatch '\$0\.25' -or $out1 -notmatch 'AI Credits: 1\.5') {
               throw "Inline statusline mismatch: '$out1'"
+          }
+
+          # 1b. Copilot CLI 1.0.x payload: current_context_*, cost reqs + line counts, ai_used.formatted
+          $jsonCli = @{
+              cwd = $repoDir
+              session_id = 'sess-cli-10x'
+              context_window = @{
+                  current_context_tokens = 42100
+                  displayed_context_limit = 200000
+                  current_context_used_percentage = 21.05
+                  context_window_size = 1000000
+                  used_percentage = 55.0
+              }
+              cost = @{
+                  total_premium_requests = 2
+                  total_lines_added = 15
+                  total_lines_removed = 3
+              }
+              ai_used = @{
+                  total_nano_aiu = 123456
+                  formatted = '0.12'
+              }
+          } | ConvertTo-Json -Compress
+          $outCli = ($jsonCli | pwsh -NoProfile -File $statuslineScript) -join "`n"
+          if ($outCli -notmatch '21%' -or $outCli -match '55%' -or $outCli -notmatch 'ctx: 42\.1k/200k' -or
+              $outCli -notmatch '2 reqs, \+15/-3 lines' -or $outCli -notmatch 'AI Credits: 0\.12') {
+              throw "Copilot CLI 1.0.x statusline mismatch: '$outCli'"
+          }
+
+          # 1c. All-zero cost omits segment cleanly; lines-only cost and ai_used.used fallback render cleanly
+          $jsonZeroCost = @{
+              cwd = $repoDir
+              session_id = 'sess-zero-cost'
+              cost = @{
+                  total_premium_requests = 0
+                  total_lines_added = 0
+                  total_lines_removed = 0
+              }
+              ai_used = @{
+                  used = 2.5
+              }
+          } | ConvertTo-Json -Compress
+          $outZero = ($jsonZeroCost | pwsh -NoProfile -File $statuslineScript) -join "`n"
+          if ($outZero -match 'cost:' -or $outZero -match 'req' -or $outZero -match 'lines' -or $outZero -notmatch 'AI Credits: 2\.5') {
+              throw "Zero-cost / ai_used.used mismatch: '$outZero'"
+          }
+
+          $jsonLinesOnly = @{
+              cwd = $repoDir
+              session_id = 'sess-lines-only'
+              cost = @{
+                  total_premium_requests = 0
+                  total_lines_added = 4
+                  total_lines_removed = 1
+              }
+          } | ConvertTo-Json -Compress
+          $outLines = ($jsonLinesOnly | pwsh -NoProfile -File $statuslineScript) -join "`n"
+          if ($outLines -notmatch '\+4/-1 lines' -or $outLines -match 'req') {
+              throw "Lines-only cost mismatch: '$outLines'"
           }
 
           # 2. Per-session CWD override (~/.copilot/statusline-cwd/<session_id>) + parent-name repo hook
@@ -594,7 +653,7 @@ jobs:
               ai_used = @{ bad = 'data' }
           } | ConvertTo-Json -Compress
           $out3 = ($json3 | pwsh -NoProfile -File $statuslineScript) -join "`n"
-          if ($out3 -notmatch 'ctx: \?' -or $out3 -notmatch 'cost: \?' -or $out3 -notmatch 'AIU: \?') {
+          if ($out3 -notmatch 'ctx: \?' -or $out3 -notmatch 'cost: \?' -or $out3 -notmatch 'AI Credits: \?') {
               throw "Fault isolation placeholders missing: '$out3'"
           }
 
