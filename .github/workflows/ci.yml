@@ -147,6 +147,119 @@ jobs:
           EOF
           script -qec "pwsh -NoProfile -File '$tmp/smoke.ps1' '$(pwd)/powershell' '$tmp/ps-link'" /dev/null
 
+      - name: Unit-test Test-SshSession.ps1 and Test-Interactive.ps1
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          cat > "$tmp/test-ssh-interactive.ps1" <<'EOF'
+          $ErrorActionPreference = 'Stop'
+          $psDir = $args[0]
+
+          . (Join-Path -Path $psDir -ChildPath 'Test-SshSession.ps1')
+          . (Join-Path -Path $psDir -ChildPath 'Test-Interactive.ps1')
+
+          # 1. Test-SshSession detection and SSH_AUTH_SOCK / whitespace exclusion
+          $env:SSH_CONNECTION = $null
+          $env:SSH_CLIENT = $null
+          $env:SSH_TTY = $null
+          $env:SSH_AUTH_SOCK = '/tmp/ssh-agent.sock'
+          if (Test-SshSession) { throw 'SSH_AUTH_SOCK alone must not trigger Test-SshSession' }
+
+          $env:SSH_CONNECTION = '   '
+          if (Test-SshSession) { throw 'Whitespace SSH_CONNECTION must not trigger Test-SshSession' }
+
+          foreach ($varName in @('SSH_CONNECTION', 'SSH_CLIENT', 'SSH_TTY')) {
+              $env:SSH_CONNECTION = $null
+              $env:SSH_CLIENT = $null
+              $env:SSH_TTY = $null
+              [Environment]::SetEnvironmentVariable($varName, '10.0.0.1 12345 10.0.0.2 22')
+              if (-not (Test-SshSession)) { throw "$varName must trigger Test-SshSession" }
+          }
+
+          # 2. Clear-StaleSshWtmuxEnvironment: leaked through sshd -> cleared
+          $env:SSH_CONNECTION = '10.0.0.1 12345 10.0.0.2 22'
+          $env:WTMUX = '1234,0'
+          $env:WTMUX_PANE = '%1'
+          $env:WTMUX_POPUP_CONTEXT = '1234,0|%1'
+          $baseTime = [datetime]'2026-01-01T00:00:00Z'
+          $treeLeaked = @{
+              100 = [PSCustomObject]@{ Id = 50; Name = 'pwsh.exe'; StartTime = $baseTime.AddSeconds(2) }
+              50  = [PSCustomObject]@{ Id = 10; Name = 'sshd.exe'; StartTime = $baseTime.AddSeconds(1) }
+          }
+          $cleared = Clear-StaleSshWtmuxEnvironment -ProcessId 100 -GetParentProcess { param($id) $treeLeaked[$id] }
+          if (-not $cleared) { throw 'Expected leaked WTMUX through sshd to be cleared' }
+          if ($env:WTMUX -or $env:WTMUX_PANE -or $env:WTMUX_POPUP_CONTEXT) {
+              throw 'Expected WTMUX, WTMUX_PANE, and WTMUX_POPUP_CONTEXT to be cleared'
+          }
+
+          # 3. Clear-StaleSshWtmuxEnvironment: leaked through ssh-shellhost -> cleared
+          $env:WTMUX = '1234,0'
+          $env:WTMUX_PANE = '%2'
+          $env:CUSTOM_POPUP = 'ctx'
+          $treeShellHost = @{
+              200 = [PSCustomObject]@{ Id = 20; Name = 'ssh-shellhost'; StartTime = $baseTime.AddSeconds(1) }
+          }
+          $cleared = Clear-StaleSshWtmuxEnvironment -ProcessId 200 -PopupVariables @('CUSTOM_POPUP') -GetParentProcess { param($id) $treeShellHost[$id] }
+          if (-not $cleared -or $env:CUSTOM_POPUP) { throw 'Expected ssh-shellhost leak to clear custom popup var' }
+
+          # 4. Clear-StaleSshWtmuxEnvironment: real wtmux inside SSH -> preserved
+          $env:WTMUX = '5678,0'
+          $env:WTMUX_PANE = '%3'
+          $treeRealWtmux = @{
+              300 = [PSCustomObject]@{ Id = 30; Name = 'wtmux.exe'; StartTime = $baseTime.AddSeconds(2) }
+              30  = [PSCustomObject]@{ Id = 10; Name = 'sshd'; StartTime = $baseTime.AddSeconds(1) }
+          }
+          $cleared = Clear-StaleSshWtmuxEnvironment -ProcessId 300 -GetParentProcess { param($id) $treeRealWtmux[$id] }
+          if ($cleared -or $env:WTMUX -ne '5678,0') { throw 'Real wtmux pane inside SSH must be preserved' }
+
+          # 5. Clear-StaleSshWtmuxEnvironment: cycle safety -> preserved
+          $treeCycle = @{
+              400 = [PSCustomObject]@{ Id = 401; Name = 'pwsh'; StartTime = $baseTime }
+              401 = [PSCustomObject]@{ Id = 400; Name = 'pwsh'; StartTime = $baseTime }
+          }
+          $cleared = Clear-StaleSshWtmuxEnvironment -ProcessId 400 -GetParentProcess { param($id) $treeCycle[$id] }
+          if ($cleared -or $env:WTMUX -ne '5678,0') { throw 'Cycle in parent tree must preserve WTMUX safely' }
+
+          # 6. Clear-StaleSshWtmuxEnvironment: PID reuse (parent newer than child) -> preserved
+          $treeReuse = @{
+              500 = [PSCustomObject]@{ Id = 501; Name = 'pwsh'; StartTime = $baseTime.AddSeconds(5) }
+              501 = [PSCustomObject]@{ Id = 10; Name = 'sshd'; StartTime = $baseTime.AddSeconds(10) }
+          }
+          $cleared = Clear-StaleSshWtmuxEnvironment -ProcessId 500 -GetParentProcess { param($id) $treeReuse[$id] }
+          if ($cleared -or $env:WTMUX -ne '5678,0') { throw 'PID reuse (parent newer than child) must preserve WTMUX safely' }
+
+          # 7. Clear-StaleSshWtmuxEnvironment: non-SSH -> preserved
+          $env:SSH_CONNECTION = $null
+          $env:SSH_CLIENT = $null
+          $env:SSH_TTY = $null
+          $cleared = Clear-StaleSshWtmuxEnvironment -ProcessId 100 -GetParentProcess { param($id) $treeLeaked[$id] }
+          if ($cleared -or $env:WTMUX -ne '5678,0') { throw 'Non-SSH session must not clear WTMUX' }
+
+          # 8. Assert-CanElevate over SSH when unelevated -> throws
+          $env:SSH_CONNECTION = '10.0.0.1 12345 10.0.0.2 22'
+          function Test-IsElevated { return $false }
+          $threw = $false
+          try { Assert-CanElevate -Remediation 'Custom guidance' } catch { $threw = $_.Exception.Message -eq 'Custom guidance' }
+          if (-not $threw) { throw 'Assert-CanElevate must throw with custom remediation when unelevated over SSH' }
+
+          # 9. Test-Interactive: PTY true, POWERSHELL_NONINTERACTIVE=1/true false
+          $env:POWERSHELL_NONINTERACTIVE = $null
+          if (-not (Test-Interactive)) { throw 'Expected Test-Interactive to return $true in PTY' }
+          $env:POWERSHELL_NONINTERACTIVE = '1'
+          if (Test-Interactive) { throw 'Expected POWERSHELL_NONINTERACTIVE=1 to force $false' }
+          $env:POWERSHELL_NONINTERACTIVE = 'true'
+          if (Test-Interactive) { throw 'Expected POWERSHELL_NONINTERACTIVE=true to force $false' }
+          $env:POWERSHELL_NONINTERACTIVE = $null
+
+          Write-Host 'Test-SshSession & Test-Interactive unit tests OK'
+          EOF
+          script -qec "pwsh -NoProfile -File '$tmp/test-ssh-interactive.ps1' '$(pwd)/powershell'" /dev/null
+          # Verify -NonInteractive and redirected stdin return $false
+          pwsh -NoProfile -NonInteractive -Command ". ./powershell/Test-Interactive.ps1; if (Test-Interactive) { throw 'NonInteractive must return false' }"
+          echo '' | pwsh -NoProfile -Command ". ./powershell/Test-Interactive.ps1; if (Test-Interactive) { throw 'Redirected stdin must return false' }"
+
   config-validation:
     name: Config, line-ending, and newline checks
     runs-on: ubuntu-latest
@@ -258,7 +371,7 @@ jobs:
           assert emitted_doc.get("$schema") == expected_schema
           res = emitted_doc["resources"][0]
           assert res["type"] == "Shmuelie.Dsc/SymbolicLinkList"
-          assert len(res["properties"]["Links"]) == 5
+          assert len(res["properties"]["Links"]) == 7
           print("DSC v3 YAML configs, dev-setup.json parity, and install.ps1 -EmitDscConfig OK")
           PY
 

@@ -1,28 +1,9 @@
-function Test-Interactive {
-    <#
-    .SYNOPSIS
-        Determines whether both the user and process are interactive.
-    #>
-    [CmdletBinding()]
-    param()
-
-    if (-not [Environment]::UserInteractive) {
-        return $false
-    }
-    if ([Environment]::GetCommandLineArgs() | Where-Object { $_ -ilike '-NonI*' }) {
-        return $false
-    }
-    try {
-        if ([Console]::IsInputRedirected) {
-            return $false
-        }
-    } catch {
-        Write-Verbose "Console input redirection check unavailable: $_"
-    }
-    return $true
+$testInteractivePath = Join-Path -Path $PSScriptRoot -ChildPath 'Test-Interactive.ps1'
+if (Test-Path -LiteralPath $testInteractivePath) {
+    . $testInteractivePath
 }
 
-if (-not (Test-Interactive)) {
+if (($null -ne (Get-Command -Name Test-Interactive -ErrorAction Ignore)) -and (-not (Test-Interactive))) {
     return
 }
 
