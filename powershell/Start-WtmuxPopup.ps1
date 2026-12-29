@@ -66,7 +66,7 @@ if (-not $serverLive) {
 $targetDir = if (-not [string]::IsNullOrWhiteSpace($PaneDirectory)) {
     $PaneDirectory.Trim()
 } else {
-    $ExecutionContext.SessionState.Path.CurrentFileSystemPosition
+    $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath
 }
 
 if ([string]::IsNullOrWhiteSpace($targetDir) -or
