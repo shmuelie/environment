@@ -30,6 +30,8 @@ function Get-InProgressRebaseBranch {
         [string]$GitDir
     )
 
+    $ErrorActionPreference = 'Continue'
+
     foreach ($stateDir in @('rebase-merge', 'rebase-apply')) {
         $headNamePath = if ($GitDir) {
             [System.IO.Path]::Combine($GitDir, $stateDir, 'head-name')
@@ -103,6 +105,7 @@ function Get-GitOriginUrlFast {
         }
     }
 
+    $ErrorActionPreference = 'Continue'
     $remoteUrl = git -C $TargetPath remote get-url origin 2>$null
     if ($LASTEXITCODE -eq 0 -and $remoteUrl) {
         return "$remoteUrl"
@@ -139,6 +142,7 @@ function Get-GitStashCountFast {
         }
     }
 
+    $ErrorActionPreference = 'Continue'
     $stashOutput = git -C $TargetPath rev-list --walk-reflogs --count refs/stash 2>$null
     if ($LASTEXITCODE -eq 0 -and $stashOutput) {
         return [int]$stashOutput
@@ -167,6 +171,7 @@ function Get-GitStatusSummary {
             (Get-Location).ProviderPath
         }
 
+        $ErrorActionPreference = 'Continue'
         $revParse = @(git -C $targetPath rev-parse --is-inside-work-tree --path-format=absolute --git-dir --git-common-dir --show-toplevel 2>$null)
         if ($LASTEXITCODE -ne 0 -or $revParse.Count -lt 4 -or $revParse[0] -cne 'true') {
             return [PSCustomObject]@{
