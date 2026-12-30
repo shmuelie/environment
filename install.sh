@@ -14,8 +14,10 @@ Options:
   --target DIR       Target root directory (default: $HOME)
   --dry-run          Print planned link actions without modifying the filesystem
   --backup           Back up conflicting existing files before replacing with symlinks
-  --emit-dev-setup   Emit a v1 dev-setup JSON manifest merging dev-setup.json with
-                     resolved dotfile symlink resources for TARGET (requires jq)
+  --emit-dsc         Emit a resolved DSC v3 YAML manifest (Shmuelie.Dsc.FileSystem/SymbolicLink)
+                     for the selected packages targeting TARGET
+  --emit-dev-setup   (Deprecated; prefer --emit-dsc) Emit a v1 dev-setup JSON manifest
+                     merging dev-setup.json with resolved dotfile symlink resources (requires jq)
   -h, --help         Show this help message
 
 Default packages:
@@ -88,12 +90,58 @@ install_package() {
     return "$failed"
 }
 
+yaml_quote() {
+    local s="$1"
+    s=${s//\\/\\\\}
+    s=${s//\"/\\\"}
+    printf '"%s"' "$s"
+}
+
+emit_dsc() {
+    local target="$1"
+    shift
+    local -a packages=("$@")
+    local pkg pkg_dir src rel dst
+
+    target=${target%/}
+    [ -n "$target" ] || target="/"
+
+    printf '%s\n' "\$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json"
+    printf '%s\n' 'resources:'
+
+    for pkg in "${packages[@]}"; do
+        pkg_dir="$SCRIPT_DIR/$pkg"
+        if [ ! -d "$pkg_dir" ]; then
+            printf 'Unknown package directory: %s\n' "$pkg" >&2
+            return 1
+        fi
+        while IFS= read -r -d '' src; do
+            rel=${src#"$pkg_dir"/}
+            case "$rel" in
+                *.local) continue ;;
+            esac
+            if [ "$target" = "/" ]; then
+                dst="/$rel"
+            else
+                dst="$target/$rel"
+            fi
+            printf '  - name: %s\n' "$(yaml_quote "Symlink $pkg $rel")"
+            printf '    type: Shmuelie.Dsc.FileSystem/SymbolicLink\n'
+            printf '    properties:\n'
+            printf '      path: %s\n' "$(yaml_quote "$dst")"
+            printf '      target: %s\n' "$(yaml_quote "$src")"
+        done < <(find "$pkg_dir" -mindepth 1 \( -type f -o -type l \) -print0 | sort -z)
+    done
+}
+
 emit_dev_setup() {
     local target="$1"
     shift
     local -a packages=("$@")
     local manifest="$SCRIPT_DIR/dev-setup.json"
     local pkg pkg_dir src rel dst symlink_entries
+
+    printf 'Warning: --emit-dev-setup and dev-setup.json are deprecated; use --emit-dsc and dsc/*.dsc.yaml instead.\n' >&2
 
     command -v jq >/dev/null 2>&1 || {
         printf 'Error: --emit-dev-setup requires jq\n' >&2
@@ -137,7 +185,7 @@ emit_dev_setup() {
 }
 
 main() {
-    local target="$HOME" dry_run=0 backup=0 emit_manifest=0
+    local target="$HOME" dry_run=0 backup=0 emit_manifest=0 emit_dsc_config=0
     local -a packages=()
     local pkg failed=0
 
@@ -154,6 +202,10 @@ main() {
                 ;;
             --backup)
                 backup=1
+                shift
+                ;;
+            --emit-dsc)
+                emit_dsc_config=1
                 shift
                 ;;
             --emit-dev-setup)
@@ -196,6 +248,16 @@ main() {
                 ;;
         esac
     done
+
+    if [ "$emit_dsc_config" -eq 1 ] && [ "$emit_manifest" -eq 1 ]; then
+        printf 'Cannot combine --emit-dsc and --emit-dev-setup\n' >&2
+        return 2
+    fi
+
+    if [ "$emit_dsc_config" -eq 1 ]; then
+        emit_dsc "$target" "${packages[@]}"
+        return $?
+    fi
 
     if [ "$emit_manifest" -eq 1 ]; then
         emit_dev_setup "$target" "${packages[@]}"

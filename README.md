@@ -12,13 +12,14 @@ Unix packages follow a GNU Stow-compatible layout mirroring `$HOME`:
 | `git/` | `.gitconfig`, `.gitattributes` | `$HOME` | Default package |
 | `nano/` | `.nanorc` | `$HOME` | Default Unix package |
 | `tmux/` | `.tmux.conf` | `$HOME` | Default Unix package |
+| `systemd/` | `tmux@.service`, `tmux-resurrect-shutdown@.service`, `tmux-graceful-stop` | `/etc/systemd/system`, `/usr/local/bin` | Portable Linux systemd templates for tmux session preservation across reboots |
 | `gh/` | `.config/gh/config.yml` | `$HOME` | Default Unix package (non-secret CLI prefs; never `hosts.yml`) |
 | `htop/` | `.config/htop/htoprc` | `$HOME` | Opt-in (`htop` rewrites `htoprc` on UI settings changes) |
 | `mc/` | `.config/mc/ini` | `$HOME` | Opt-in (`auto_save_setup=false`) |
 | `powershell/` | `Microsoft.PowerShell_profile.ps1`, `Import-EnvironmentProfile.ps1`, `Microsoft.PowerShell_aliases.ps1`, `Microsoft.PowerShell_prompt.ps1`, `Microsoft.PowerShell_PSReadLineConfig.ps1`, `Test-Interactive.ps1`, `Test-SshSession.ps1`, `wtmux-statusbar.ps1`, `Start-WtmuxProfile.ps1`, `Start-WtmuxPopup.ps1` | `Split-Path $PROFILE -Parent` | PowerShell package |
 | `wtmux/` | `.wtmux.conf` | `$HOME` | Opt-in Windows [`wtmux`](https://github.com/shmuelie/windows-tmux) package (`./install.ps1 -Packages wtmux`) |
 | `copilot/` | `copilot-statusline.cmd`, `copilot-statusline.ps1`, `copilot-statusline.GitStatusSummary.ps1` | `$HOME/.copilot` | Opt-in Copilot CLI custom status line (`./install.ps1 -Packages copilot`) |
-| `dsc/` | `dev-setup.dsc.yaml`, `modules.dsc.yaml` | — | Portable `Shmuelie.Dsc` v3 configurations |
+| `dsc/` | `dev-setup.dsc.yaml`, `linux.dsc.yaml`, `windows.dsc.yaml`, `modules.dsc.yaml`, `workstation-linux.dsc.yaml`, `workstation-windows.dsc.yaml` | — | Portable user-scoped and OS-level workstation Microsoft DSC v3 configurations using native [`shmuelie/Shmuelie.Dsc`](https://github.com/shmuelie/Shmuelie.Dsc) tools |
 | `.configurations/` | `configuration.dsc.yaml`, `linux.dsc.yaml` | — | Contributor DSC v3 / WinGet configurations installing local CI and validation prerequisites |
 
 ## Prerequisites & Companion Repositories
@@ -26,7 +27,7 @@ Unix packages follow a GNU Stow-compatible layout mirroring `$HOME`:
 - **PowerShell modules** ([`shmuelie/powershell-modules`](https://github.com/shmuelie/powershell-modules)): `Shmuelie.Utilities`, `Shmuelie.DotNet`, `Shmuelie.PackageManagement`, `Shmuelie.Git`, `Shmuelie.Copilot`, `Shmuelie.DevTunnel`, `Shmuelie.Node`, `Shmuelie.Tui`, `Shmuelie.VisualStudio`, `Shmuelie.WinRT`, `Shmuelie.Windows`, and `Shmuelie.Dsc` (loaded automatically on PowerShell 7.4+ Core when installed; the profile falls back gracefully if absent).
 - **Bash tooling** ([`shmuelie/bash-scripts`](https://github.com/shmuelie/bash-scripts)): reusable Bash Git, Copilot, and developer helper scripts (discovered automatically by `bash/.bashrc` and `bash/upgrade.sh` under `$SOURCE_REPOS/shmuelie/bash-scripts/main`, falling back to `~/.local/share/bash-scripts`).
 - **Optional PowerShell modules**: `PSReadLine`, `CompletionPredictor`, and `posh-git` (fallback when `Shmuelie.Git` is not installed).
-- **tmux**: [TPM (`tmux-plugins/tpm`)](https://github.com/tmux-plugins/tpm) installed under `~/.tmux/plugins/tpm` (guarded in `tmux/.tmux.conf` if not yet installed); optional `tmux-tui` on `PATH` or `$HOME/go/bin/tmux-tui` for the `prefix + O` popup.
+- **tmux**: [TPM (`tmux-plugins/tpm`)](https://github.com/tmux-plugins/tpm) installed under `~/.tmux/plugins/tpm` (guarded in `tmux/.tmux.conf` if not yet installed; run `prefix + I` after installing TPM to fetch `tmux-prefix-highlight`, `tmux-resurrect`, and `tmux-continuum`); optional `tmux-tui` on `PATH` or `$HOME/go/bin/tmux-tui` for the `prefix + O` popup; optional `tmux-resurrect-copilot-save` / `tmux-restore-copilot` from `shmuelie/bash-scripts` for Copilot CLI session restore.
 - **nano**: `nano/.nanorc` includes syntax definitions from `~/.nano/*.nanorc`. Populate `~/.nano/` using [`scopatz/nanorc`](https://github.com/scopatz/nanorc) or by symlinking system definitions from `/usr/share/nano/*.nanorc`.
 
 ## Installation
@@ -54,22 +55,60 @@ stow -t ~ bash git nano tmux gh
 stow -t ~ htop mc
 ```
 
-### Declarative Tool & Plugin Setup (`dev-setup`)
+### Declarative User-Scoped Setup (Microsoft DSC v3)
 
-If [`shmuelie/bash-scripts`](https://github.com/shmuelie/bash-scripts) is installed, `dev-setup.json` declares standard Copilot marketplaces, Copilot plugins, and `uv` tools for `dev-setup`:
+DSC v3 (`dsc/`) is the primary cross-platform declarative format for both Linux and Windows, using the native NativeAOT tools from [`shmuelie/Shmuelie.Dsc`](https://github.com/shmuelie/Shmuelie.Dsc) (`shmuelie-dsc-fs` and `shmuelie-dsc-devtools`, distributed as standalone release archives with pre-exported `*.dsc.resource.json` manifests for `linux-x64`, `linux-arm64`, `win-x64`, `win-arm64`, and `osx-arm64`):
 
 ```bash
-# Check tool/plugin state
-dev-setup check dev-setup.json
+# Linux / WSL: test or apply user-scoped dotfiles, Copilot marketplaces/plugins, uv tools, and gh CLI prefs
+dsc config test --file ./dsc/linux.dsc.yaml \
+    --parameters "{\"parameters\":{\"repoRoot\":\"$(pwd)\",\"homeDir\":\"$HOME\"}}"
+dsc config set --file ./dsc/linux.dsc.yaml \
+    --parameters "{\"parameters\":{\"repoRoot\":\"$(pwd)\",\"homeDir\":\"$HOME\"}}"
 
-# Preview or apply tool/plugin setup
-dev-setup apply --dry-run dev-setup.json
-dev-setup apply dev-setup.json
-
-# Emit a combined manifest including resolved dotfile symlinks for $HOME
-./install.sh --emit-dev-setup > /tmp/dev-setup.resolved.json
-dev-setup check /tmp/dev-setup.resolved.json
+# Emit a standalone DSC v3 YAML manifest for custom Unix package selection
+./install.sh --emit-dsc bash git nano tmux gh htop mc > dotfiles.dsc.yaml
 ```
+
+```powershell
+# Windows: test or apply user-scoped dotfiles, Copilot marketplaces/plugins, uv tools, and gh CLI prefs
+$params = @{ parameters = @{ repoRoot = (Get-Location).Path; homeDir = $HOME; profileDir = (Split-Path $PROFILE -Parent) } } | ConvertTo-Json -Compress
+dsc config test --file ./dsc/windows.dsc.yaml --parameters $params
+dsc config set --file ./dsc/windows.dsc.yaml --parameters $params
+
+# Save the Shmuelie.* PowerShell modules into a directory on PSModulePath (Linux & Windows, PS 7+)
+$modParams = @{ parameters = @{ modulePath = 'C:\Tools\PowerShell\Modules' } } | ConvertTo-Json -Compress
+dsc config test --file ./dsc/modules.dsc.yaml --parameters $modParams
+dsc config set --file ./dsc/modules.dsc.yaml --parameters $modParams
+
+# Emit a standalone DSC v3 YAML manifest for custom Windows package selection
+./install.ps1 -Packages powershell,git,wtmux,copilot -EmitDscConfig > dotfiles.dsc.yaml
+```
+
+> **Note (`dev-setup.json` deprecation):** `dev-setup.json` and `./install.sh --emit-dev-setup` remain available for legacy [`shmuelie/bash-scripts`](https://github.com/shmuelie/bash-scripts) `dev-setup` workflows, but are deprecated in favor of `dsc/*.dsc.yaml` and `./install.sh --emit-dsc` and are no longer kept in 1:1 parity by CI.
+
+### OS-Level Workstation DSC v3 Setup (`dsc/workstation-*.dsc.yaml`)
+
+For full workstation bootstrap (system packages and OS developer settings), `dsc/workstation-windows.dsc.yaml` and `dsc/workstation-linux.dsc.yaml` layer elevated OS-level resources on top of the non-elevated user configs via `Microsoft.DSC/Include` without duplicating user-scoped declarations:
+
+- **Windows (`dsc/workstation-windows.dsc.yaml`)**: configures `Microsoft.Windows.Developer/{DeveloperMode,EnableDarkMode,ShowSecondsInClock,WindowsExplorer}`, installs core CLI tools via `Microsoft.WinGet/Package` (`Git.Git`, `GitHub.cli`, `Microsoft.PowerShell`, `Microsoft.WindowsTerminal`, `astral-sh.uv`, `Microsoft.DSC`), checks Store updates via `Shmuelie.Dsc.Store/AppUpdates`, and includes `dsc/windows.dsc.yaml`. Resources requiring elevation (such as `DeveloperMode`) are explicitly annotated with `metadata.winget.securityContext: elevated`; run from an elevated Administrator prompt:
+
+```powershell
+$params = @{ parameters = @{ repoRoot = (Get-Location).Path; homeDir = $HOME; profileDir = (Split-Path $PROFILE -Parent) } } | ConvertTo-Json -Compress
+dsc config test --file ./dsc/workstation-windows.dsc.yaml --parameters $params
+dsc config set --file ./dsc/workstation-windows.dsc.yaml --parameters $params
+```
+
+- **Debian / Ubuntu Linux (`dsc/workstation-linux.dsc.yaml`)**: installs core Unix and source-build packages (`bash`, `git`, `gh`, `tmux`, `nano`, `jq`, `curl`, `stow`, `shellcheck`, `htop`, `mc`, `powershell`, `build-essential`, `pkg-config`, `libevent-dev`, `libncurses-dev`, `bison`, `autoconf`, `automake`) via built-in `DSC.PackageManagement/Apt` (marked `metadata.privilege: elevated`), ensures `uv`, and includes `dsc/linux.dsc.yaml`. Before running on a fresh Linux host, install Microsoft `dsc` v3 and extract the matching `shmuelie-dsc-fs-linux-{x64,arm64}.tar.gz` and `shmuelie-dsc-devtools-linux-{x64,arm64}.tar.gz` release archives from [`shmuelie/Shmuelie.Dsc`](https://github.com/shmuelie/Shmuelie.Dsc/releases) (verifying against `SHA256SUMS.txt`) onto `PATH`:
+
+```bash
+dsc config test --file ./dsc/workstation-linux.dsc.yaml \
+    --parameters "{\"parameters\":{\"repoRoot\":\"$(pwd)\",\"homeDir\":\"$HOME\"}}"
+sudo -E dsc config set --file ./dsc/workstation-linux.dsc.yaml \
+    --parameters "{\"parameters\":{\"repoRoot\":\"$(pwd)\",\"homeDir\":\"$HOME\"}}"
+```
+
+For machine-specific packages or private host settings, create an untracked `*.local.dsc.yaml` configuration outside this repository that includes `dsc/workstation-windows.dsc.yaml` or `dsc/workstation-linux.dsc.yaml` via `Microsoft.DSC/Include`.
 
 ### Windows / PowerShell
 
@@ -86,21 +125,8 @@ dev-setup check /tmp/dev-setup.resolved.json
 # Copy instead of symlinking (when Developer Mode / elevation is unavailable)
 ./install.ps1 -Copy -Backup
 
-# Emit a resolved DSC v3 SymbolicLinkList manifest for dotfile symlinks
+# Emit a resolved DSC v3 Shmuelie.Dsc.FileSystem/SymbolicLink manifest for dotfile symlinks
 ./install.ps1 -EmitDscConfig > dotfiles.dsc.yaml
-```
-
-### Declarative PowerShell / DSC v3 Setup (`Shmuelie.Dsc`) & Updates (`Shmuelie.PackageManagement`)
-
-With [`Shmuelie.Dsc`](https://github.com/shmuelie/powershell-modules) (`v0.5.2+`) and Microsoft DSC v3 installed:
-
-```powershell
-# Test or apply Copilot marketplaces, plugins, and uv tools (mirrors dev-setup.json)
-Test-DscConfig -File ./dsc/dev-setup.dsc.yaml
-Set-DscConfig -File ./dsc/dev-setup.dsc.yaml -WhatIf
-
-# Save the Shmuelie.* PowerShell modules into a directory on PSModulePath
-Set-DscConfig -File ./dsc/modules.dsc.yaml -Parameters @{ modulePath = 'C:\Tools\PowerShell\Modules' } -WhatIf
 ```
 
 For Windows/PowerShell package updates, use `Update-AllPackages` from `Shmuelie.PackageManagement` (covers `PSResourceGet`, `DotNet`, `Npm`, `Pip`, `Uv`, `VSCode`, `WinGet`, and `AppInstaller`):
@@ -135,6 +161,24 @@ Keep host-specific paths, credentials, and environment variables out of tracked 
 - **Bash**: `bash/.bash_exports` sources `~/.bash_exports.local` when present (for host-specific variables such as `DISPLAY`).
 - **PowerShell**: create untracked `Microsoft.PowerShell_paths.ps1` or `Microsoft.PowerShell_profile.local.ps1` beside `$PROFILE` (loaded automatically if present), set `$env:SOURCE_REPOS` for repository roots, and set `$env:VSDEV_VERSION=none` (or `skip`/`0`) to skip automatic Visual Studio initialization.
 - **Local files**: any `*.local` or `*.local.*` file is git-ignored and skipped by the install scripts.
+
+### tmux Session Preservation Across Reboots (`systemd/`)
+
+`tmux/.tmux.conf` configures `tmux-resurrect` (pane scrollback capture, `vim`/`nvim` session strategy, TUI restore allowlist, and a guarded `@resurrect-hook-post-save-layout` hook for `tmux-resurrect-copilot-save`) and `tmux-continuum` (`@continuum-restore 'on'`, `@continuum-save-interval '0'` for shutdown-only/manual saves via `prefix + Ctrl-s`).
+
+To preserve and restore tmux sessions automatically across Linux host reboots, install the portable systemd templates and graceful stop helper from `systemd/`:
+
+```bash
+sudo install -m 0755 systemd/tmux-graceful-stop /usr/local/bin/tmux-graceful-stop
+sudo install -m 0644 systemd/tmux@.service systemd/tmux-resurrect-shutdown@.service /etc/systemd/system/
+sudo systemctl daemon-reload
+
+# Enable automatic boot-time tmux server + pre-reboot save for the current user
+sudo systemctl enable --now "tmux@${USER}.service"
+
+# Also enable the shutdown fallback so ad-hoc tmux servers started outside tmux@.service are saved
+sudo systemctl enable --now "tmux-resurrect-shutdown@${USER}.service"
+```
 
 ## Linux Upgrade Script (`bash/upgrade.sh`)
 

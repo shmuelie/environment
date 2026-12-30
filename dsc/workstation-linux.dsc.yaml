@@ -1,0 +1,237 @@
+# OS-level Debian/Ubuntu Linux workstation Microsoft DSC v3 configuration.
+#
+# Privilege boundary:
+#   - DSC.PackageManagement/Apt resources require root/sudo privileges to install
+#     system packages (annotated with `metadata.privilege: elevated`).
+#   - User-scoped dotfiles, Copilot marketplaces/plugins, uv tools, and gh CLI prefs are
+#     composed from ./linux.dsc.yaml via Microsoft.DSC/Include without duplication.
+#     Run `./dsc/linux.dsc.yaml` directly as the target user if you want a strict
+#     non-elevated pass after system packages are installed.
+#
+# Bootstrap prerequisites (clean Linux machine):
+#   1. Install Microsoft DSC v3 (`dsc`) on PATH.
+#   2. Download and extract matching NativeAOT archives from
+#      https://github.com/shmuelie/Shmuelie.Dsc/releases/latest
+#      (`shmuelie-dsc-fs-linux-{x64,arm64}.tar.gz` and
+#       `shmuelie-dsc-devtools-linux-{x64,arm64}.tar.gz`, verified against `SHA256SUMS.txt`)
+#      into a directory on PATH (for example, ~/.local/bin or /usr/local/bin).
+#   3. Configure the Microsoft APT repository if installing `powershell` via APT
+#      (https://learn.microsoft.com/powershell/scripting/install/install-ubuntu).
+#
+# Test without modifying the machine:
+#   dsc config test --file ./dsc/workstation-linux.dsc.yaml \
+#       --parameters "{\"parameters\":{\"repoRoot\":\"$(pwd)\",\"homeDir\":\"$HOME\"}}"
+#
+# Apply system packages and user environment:
+#   sudo -E dsc config set --file ./dsc/workstation-linux.dsc.yaml \
+#       --parameters "{\"parameters\":{\"repoRoot\":\"$(pwd)\",\"homeDir\":\"$HOME\"}}"
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+parameters:
+  repoRoot:
+    type: string
+    description: Absolute path to the local shmuelie/environment repository checkout.
+  homeDir:
+    type: string
+    description: Target user home directory (for example, $HOME).
+resources:
+  - name: Install bash
+    type: DSC.PackageManagement/Apt
+    metadata:
+      privilege: elevated
+      description: Ensure GNU Bash is installed
+    properties:
+      packageName: bash
+      _exist: true
+
+  - name: Install git
+    type: DSC.PackageManagement/Apt
+    metadata:
+      privilege: elevated
+      description: Ensure Git is installed
+    properties:
+      packageName: git
+      _exist: true
+
+  - name: Install gh
+    type: DSC.PackageManagement/Apt
+    metadata:
+      privilege: elevated
+      description: Ensure GitHub CLI is installed
+    properties:
+      packageName: gh
+      _exist: true
+
+  - name: Install tmux
+    type: DSC.PackageManagement/Apt
+    metadata:
+      privilege: elevated
+      description: Ensure tmux is installed
+    properties:
+      packageName: tmux
+      _exist: true
+
+  - name: Install nano
+    type: DSC.PackageManagement/Apt
+    metadata:
+      privilege: elevated
+      description: Ensure GNU nano is installed
+    properties:
+      packageName: nano
+      _exist: true
+
+  - name: Install jq
+    type: DSC.PackageManagement/Apt
+    metadata:
+      privilege: elevated
+      description: Ensure jq is installed
+    properties:
+      packageName: jq
+      _exist: true
+
+  - name: Install curl
+    type: DSC.PackageManagement/Apt
+    metadata:
+      privilege: elevated
+      description: Ensure curl is installed
+    properties:
+      packageName: curl
+      _exist: true
+
+  - name: Install stow
+    type: DSC.PackageManagement/Apt
+    metadata:
+      privilege: elevated
+      description: Ensure GNU Stow is installed for optional Stow-based dotfile linking
+    properties:
+      packageName: stow
+      _exist: true
+
+  - name: Install shellcheck
+    type: DSC.PackageManagement/Apt
+    metadata:
+      privilege: elevated
+      description: Ensure ShellCheck is installed
+    properties:
+      packageName: shellcheck
+      _exist: true
+
+  - name: Install htop
+    type: DSC.PackageManagement/Apt
+    metadata:
+      privilege: elevated
+      description: Ensure htop system monitor is installed
+    properties:
+      packageName: htop
+      _exist: true
+
+  - name: Install mc
+    type: DSC.PackageManagement/Apt
+    metadata:
+      privilege: elevated
+      description: Ensure Midnight Commander is installed
+    properties:
+      packageName: mc
+      _exist: true
+
+  - name: Install powershell
+    type: DSC.PackageManagement/Apt
+    metadata:
+      privilege: elevated
+      description: Ensure PowerShell 7 (pwsh) is installed (requires Microsoft APT repo)
+    properties:
+      packageName: powershell
+      _exist: true
+
+  - name: Install build-essential
+    type: DSC.PackageManagement/Apt
+    metadata:
+      privilege: elevated
+      description: Ensure C/C++ compiler toolchain is installed for source-built terminal tools
+    properties:
+      packageName: build-essential
+      _exist: true
+
+  - name: Install pkg-config
+    type: DSC.PackageManagement/Apt
+    metadata:
+      privilege: elevated
+      description: Ensure pkg-config is installed for source builds
+    properties:
+      packageName: pkg-config
+      _exist: true
+
+  - name: Install libevent-dev
+    type: DSC.PackageManagement/Apt
+    metadata:
+      privilege: elevated
+      description: Ensure libevent headers are installed for tmux source builds
+    properties:
+      packageName: libevent-dev
+      _exist: true
+
+  - name: Install libncurses-dev
+    type: DSC.PackageManagement/Apt
+    metadata:
+      privilege: elevated
+      description: Ensure ncurses headers are installed for tmux/nano source builds
+    properties:
+      packageName: libncurses-dev
+      _exist: true
+
+  - name: Install bison
+    type: DSC.PackageManagement/Apt
+    metadata:
+      privilege: elevated
+      description: Ensure GNU Bison is installed for tmux source builds
+    properties:
+      packageName: bison
+      _exist: true
+
+  - name: Install autoconf
+    type: DSC.PackageManagement/Apt
+    metadata:
+      privilege: elevated
+      description: Ensure GNU Autoconf is installed for source builds
+    properties:
+      packageName: autoconf
+      _exist: true
+
+  - name: Install automake
+    type: DSC.PackageManagement/Apt
+    metadata:
+      privilege: elevated
+      description: Ensure GNU Automake is installed for source builds
+    properties:
+      packageName: automake
+      _exist: true
+
+  - name: Install uv
+    type: Microsoft.DSC.Transitional/PowerShellScript
+    dependsOn:
+      - "[resourceId('DSC.PackageManagement/Apt', 'Install curl')]"
+      - "[resourceId('DSC.PackageManagement/Apt', 'Install powershell')]"
+    metadata:
+      privilege: user
+      description: Ensure uv Python tool manager is installed on PATH
+    properties:
+      getScript: |
+        $uv = Get-Command uv -ErrorAction Ignore
+        return @{ installed = ($null -ne $uv); path = $(if ($uv) { $uv.Source } else { $null }) }
+      testScript: |
+        return ($null -ne (Get-Command uv -ErrorAction Ignore))
+      setScript: |
+        $ErrorActionPreference = 'Stop'
+        & bash -c 'curl -LsSf https://astral.sh/uv/install.sh | sh'
+        if ($LASTEXITCODE -ne 0) { throw "uv installer failed with exit code $LASTEXITCODE." }
+
+  - name: Include user-scoped Linux environment configuration
+    type: Microsoft.DSC/Include
+    dependsOn:
+      - "[resourceId('DSC.PackageManagement/Apt', 'Install gh')]"
+      - "[resourceId('Microsoft.DSC.Transitional/PowerShellScript', 'Install uv')]"
+    metadata:
+      privilege: user
+      description: Compose user-scoped dotfiles, Copilot marketplaces/plugins, uv tools, and gh CLI prefs from dsc/linux.dsc.yaml
+    properties:
+      configurationFile: linux.dsc.yaml
+      parametersContent: "[concat('parameters:\n  repoRoot: ''', parameters('repoRoot'), '''\n  homeDir: ''', parameters('homeDir'), '''\n')]"
