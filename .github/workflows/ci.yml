@@ -963,6 +963,78 @@ jobs:
           print("DSC v3 YAML configs, dev-setup.json parity, and install.ps1 -EmitDscConfig OK")
           PY
 
+      - name: Validate .configurations/ contributor DSC v3 configs
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import glob, subprocess, sys
+          try:
+              import yaml
+          except ImportError:
+              subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "pyyaml"])
+              import yaml
+
+          allowed_schemas = {
+              "https://aka.ms/dsc/schemas/v3/bundled/config/document.json",
+              "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/2023/08/config/document.json",
+          }
+          cfg_files = sorted(glob.glob(".configurations/*.dsc.yaml"))
+          expected_files = {".configurations/configuration.dsc.yaml", ".configurations/linux.dsc.yaml"}
+          assert expected_files.issubset(set(cfg_files)), f"Missing expected .configurations files: {expected_files - set(cfg_files)}"
+
+          for path in cfg_files:
+              raw = open(path, "r", encoding="utf-8").read()
+              assert "/home/" not in raw and "C:\\Users\\" not in raw and "C:/Users/" not in raw, f"{path}: hardcoded user path"
+              assert "Shmuelie.Dsc/" not in raw, f"{path}: must not reference deprecated legacy Shmuelie.Dsc/* resources"
+              doc = yaml.safe_load(raw)
+              assert doc.get("$schema") in allowed_schemas, f"{path}: unexpected $schema {doc.get('$schema')}"
+              resources = doc.get("resources")
+              assert isinstance(resources, list) and len(resources) > 0, f"{path}: missing resources"
+              seen_names = set()
+              for res in resources:
+                  rname = res.get("name")
+                  rtype = res.get("type")
+                  props = res.get("properties") or {}
+                  assert rname and rname not in seen_names, f"{path}: duplicate or missing resource name: {rname}"
+                  seen_names.add(rname)
+                  assert rtype, f"{path} ({rname}): missing resource type"
+                  if rtype == "Microsoft.DSC.Transitional/PowerShellScript":
+                      for key in ("getScript", "testScript", "setScript"):
+                          script = props.get(key)
+                          if script is not None:
+                              assert not script.lstrip().startswith("["), f"{path} ({rname}): {key} starts with '[' (DSC expression trap)"
+
+          # Verify Windows config covers required CI/dev prerequisites and WinGet dscv3 processor metadata
+          win_doc = yaml.safe_load(open(".configurations/configuration.dsc.yaml", "r", encoding="utf-8"))
+          assert win_doc.get("metadata", {}).get("winget", {}).get("processor", {}).get("identifier") == "dscv3"
+          win_ids = {r["properties"]["id"] for r in win_doc["resources"] if r["type"] == "Microsoft.WinGet/Package"}
+          for pkg in ("Git.Git", "GitHub.cli", "Microsoft.PowerShell", "jqlang.jq", "koalaman.shellcheck", "Microsoft.DSC"):
+              assert pkg in win_ids, f"Windows contributor config missing WinGet package {pkg}"
+          assert any(pkg.startswith("Python.Python.3") for pkg in win_ids), "Windows contributor config missing Python 3"
+          win_ps_mods = {
+              entry["name"]
+              for r in win_doc["resources"]
+              if r["type"] == "Microsoft.PowerShell.PSResourceGet/PSResourceList"
+              for entry in (r.get("properties", {}).get("resources") or [])
+          }
+          assert "PSScriptAnalyzer" in win_ps_mods, "Windows contributor config missing PSScriptAnalyzer"
+
+          # Verify Linux config covers required Debian/Ubuntu CI/dev prerequisites
+          lin_doc = yaml.safe_load(open(".configurations/linux.dsc.yaml", "r", encoding="utf-8"))
+          apt_pkgs = {r["properties"]["packageName"] for r in lin_doc["resources"] if r["type"] == "DSC.PackageManagement/Apt"}
+          for pkg in ("bash", "git", "gh", "shellcheck", "jq", "python3", "python3-yaml", "powershell"):
+              assert pkg in apt_pkgs, f"Linux contributor config missing APT package {pkg}"
+          lin_ps_mods = {
+              entry["name"]
+              for r in lin_doc["resources"]
+              if r["type"] == "Microsoft.PowerShell.PSResourceGet/PSResourceList"
+              for entry in (r.get("properties", {}).get("resources") or [])
+          }
+          assert "PSScriptAnalyzer" in lin_ps_mods, "Linux contributor config missing PSScriptAnalyzer"
+
+          print("Contributor .configurations/*.dsc.yaml checks OK")
+          PY
+
       - name: Verify LF line endings and trailing newlines
         shell: bash
         run: |

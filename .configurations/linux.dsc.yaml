@@ -1,0 +1,171 @@
+# Microsoft DSC v3 configuration for shmuelie/environment contributors on Debian/Ubuntu Linux.
+#
+# Prerequisites:
+#   - Microsoft DSC v3 CLI (`dsc`) on PATH
+#   - Microsoft APT package repository configured if installing `powershell` via APT
+#     (https://learn.microsoft.com/powershell/scripting/install/install-ubuntu)
+#   - Run elevated (`sudo`) for APT package installation, or test/apply user-scoped resources separately.
+#
+# Check current state without modifying anything:
+#   dsc config test --file .configurations/linux.dsc.yaml
+#
+# Apply contributor prerequisites:
+#   sudo -E dsc config set --file .configurations/linux.dsc.yaml
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: Bash
+    type: DSC.PackageManagement/Apt
+    metadata:
+      description: Ensure GNU Bash is installed for shell syntax validation
+    properties:
+      packageName: bash
+      _exist: true
+
+  - name: Git
+    type: DSC.PackageManagement/Apt
+    metadata:
+      description: Ensure Git is installed for version control and git config validation
+    properties:
+      packageName: git
+      _exist: true
+
+  - name: GitHubCli
+    type: DSC.PackageManagement/Apt
+    metadata:
+      description: Ensure GitHub CLI (gh) is installed
+    properties:
+      packageName: gh
+      _exist: true
+
+  - name: ShellCheck
+    type: DSC.PackageManagement/Apt
+    metadata:
+      description: Ensure ShellCheck is installed for Bash and POSIX sh linting
+    properties:
+      packageName: shellcheck
+      _exist: true
+
+  - name: Jq
+    type: DSC.PackageManagement/Apt
+    metadata:
+      description: Ensure jq is installed for JSON validation
+    properties:
+      packageName: jq
+      _exist: true
+
+  - name: Curl
+    type: DSC.PackageManagement/Apt
+    metadata:
+      description: Ensure curl is installed for release archive downloads
+    properties:
+      packageName: curl
+      _exist: true
+
+  - name: Python3
+    type: DSC.PackageManagement/Apt
+    metadata:
+      description: Ensure Python 3 is installed for YAML and line-ending validation scripts
+    properties:
+      packageName: python3
+      _exist: true
+
+  - name: PyYaml
+    type: DSC.PackageManagement/Apt
+    dependsOn:
+      - "[resourceId('DSC.PackageManagement/Apt', 'Python3')]"
+    metadata:
+      description: Ensure PyYAML (python3-yaml) is installed for DSC v3 YAML validation
+    properties:
+      packageName: python3-yaml
+      _exist: true
+
+  - name: PowerShell7
+    type: DSC.PackageManagement/Apt
+    metadata:
+      description: Ensure PowerShell 7 (pwsh) is installed for PowerShell linting and unit tests
+    properties:
+      packageName: powershell
+      _exist: true
+
+  - name: PSScriptAnalyzer
+    type: Microsoft.PowerShell.PSResourceGet/PSResourceList
+    dependsOn:
+      - "[resourceId('DSC.PackageManagement/Apt', 'PowerShell7')]"
+    metadata:
+      description: Ensure PSScriptAnalyzer is installed for PowerShell linting matching CI
+    properties:
+      repositoryName: PSGallery
+      trustedRepository: true
+      resources:
+        - name: PSScriptAnalyzer
+          scope: CurrentUser
+
+  - name: ShmuelieDscTools
+    type: Microsoft.DSC.Transitional/PowerShellScript
+    dependsOn:
+      - "[resourceId('DSC.PackageManagement/Apt', 'PowerShell7')]"
+      - "[resourceId('DSC.PackageManagement/Apt', 'Curl')]"
+    metadata:
+      description: Ensure shmuelie-dsc-fs and shmuelie-dsc-devtools NativeAOT tools are installed under ~/.local/bin
+    properties:
+      input:
+        tools:
+          - shmuelie-dsc-fs
+          - shmuelie-dsc-devtools
+      getScript: |
+        param($cfg)
+        $present = @()
+        $missing = @()
+        foreach ($tool in @($cfg.tools)) {
+            if (Get-Command $tool -ErrorAction Ignore) {
+                $present += $tool
+            } else {
+                $missing += $tool
+            }
+        }
+        return @{ present = $present; missing = $missing }
+      testScript: |
+        param($cfg)
+        foreach ($tool in @($cfg.tools)) {
+            if (-not (Get-Command $tool -ErrorAction Ignore)) {
+                return $false
+            }
+        }
+        return $true
+      setScript: |
+        param($cfg)
+        $ErrorActionPreference = 'Stop'
+        $arch = if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [System.Runtime.InteropServices.Architecture]::Arm64) { 'linux-arm64' } else { 'linux-x64' }
+        $installDir = Join-Path -Path $HOME -ChildPath '.local/bin'
+        New-Item -ItemType Directory -Path $installDir -Force | Out-Null
+        $baseUrl = 'https://github.com/shmuelie/Shmuelie.Dsc/releases/latest/download'
+        $tmpDir = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('shmuelie-dsc-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
+        try {
+            $sumsPath = Join-Path -Path $tmpDir -ChildPath 'SHA256SUMS.txt'
+            & curl -fsSL "$baseUrl/SHA256SUMS.txt" -o $sumsPath
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to download SHA256SUMS.txt.' }
+            $sums = @{}
+            foreach ($line in Get-Content -LiteralPath $sumsPath) {
+                if ($line -match '^([0-9a-fA-F]{64})\s+\*?(.+)$') {
+                    $sums[$Matches[2].Trim()] = $Matches[1].ToLowerInvariant()
+                }
+            }
+            foreach ($tool in @($cfg.tools)) {
+                if (Get-Command $tool -ErrorAction Ignore) { continue }
+                $asset = "$tool-$arch.tar.gz"
+                $tarPath = Join-Path -Path $tmpDir -ChildPath $asset
+                & curl -fsSL "$baseUrl/$asset" -o $tarPath
+                if ($LASTEXITCODE -ne 0) { throw "Failed to download $asset." }
+                if ($sums.ContainsKey($asset)) {
+                    $actual = (Get-FileHash -LiteralPath $tarPath -Algorithm SHA256).Hash.ToLowerInvariant()
+                    if ($actual -ne $sums[$asset]) {
+                        throw "SHA-256 mismatch for $asset (expected $($sums[$asset]), got $actual)."
+                    }
+                }
+                & tar -xzf $tarPath -C $installDir
+                if ($LASTEXITCODE -ne 0) { throw "Failed to extract $asset." }
+            }
+        } finally {
+            Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction Ignore
+        }
