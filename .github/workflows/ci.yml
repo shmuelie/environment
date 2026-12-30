@@ -830,6 +830,120 @@ jobs:
               $env:WTMUX = $null; $env:WTMUX_PANE = $null; $env:WTMUX_POPUP_CONTEXT = $null
           }
 
+          # 5. Customizable segment colors: defaults, partial overrides, invalid fallbacks, full custom palette + wtmux markup
+          $esc = [string][char]0x1B
+          $copilotDir = Join-Path -Path $HOME -ChildPath '.copilot'
+          New-Item -ItemType Directory -Path $copilotDir -Force | Out-Null
+          $localHook = Join-Path -Path $copilotDir -ChildPath 'statusline.local.ps1'
+          $hadHook = Test-Path -LiteralPath $localHook
+          $backupHook = if ($hadHook) { [System.IO.File]::ReadAllText($localHook) } else { $null }
+          try {
+              # 5a. Default ANSI colors remain unchanged when no overrides are configured
+              Remove-Item -LiteralPath $localHook -Force -ErrorAction Ignore
+              $outDefault = ($jsonCli | pwsh -NoProfile -File $statuslineScript) -join "`n"
+              if (-not $outDefault.Contains("${esc}[92m")) { throw "Expected default green ContextLow in: '$outDefault'" }
+              if (-not $outDefault.Contains("${esc}[96m2 reqs, +15/-3 lines${esc}[0m")) { throw "Expected default cyan monochrome cost in: '$outDefault'" }
+              if (-not $outDefault.Contains("${esc}[95mAI Credits: 0.12${esc}[0m")) { throw "Expected default magenta AI Credits in: '$outDefault'" }
+              if (-not $outDefault.Contains("${esc}[90m")) { throw "Expected default gray separator in: '$outDefault'" }
+
+              # 5b. Partial override + invalid entries fall back safely to defaults
+              $partialHook = @(
+                  '$CopilotStatuslineColors = @{'
+                  '    Cost = "$([char]0x1B)[93m"'
+                  "    ContextLow = 'not-a-color'"
+                  '    AiCredits = 12345'
+                  "    LinesAdded = '32'"
+                  '}'
+              ) -join "`n"
+              [System.IO.File]::WriteAllText($localHook, $partialHook, [System.Text.UTF8Encoding]::new($false))
+              $outPartial = ($jsonCli | pwsh -NoProfile -File $statuslineScript) -join "`n"
+              if (-not $outPartial.Contains("${esc}[92m")) { throw "Expected invalid ContextLow to fall back to default green: '$outPartial'" }
+              if (-not $outPartial.Contains("${esc}[93m2 reqs, ${esc}[32m+15${esc}[0m/${esc}[93m-3${esc}[93m lines${esc}[0m")) {
+                  throw "Expected partial Cost + LinesAdded override with LinesRemoved falling back to Cost: '$outPartial'"
+              }
+              if (-not $outPartial.Contains("${esc}[95mAI Credits: 0.12${esc}[0m")) { throw "Expected invalid AiCredits to fall back to default magenta: '$outPartial'" }
+
+              # 5c. Full custom palette via Get-CopilotStatuslineColors (fixed Context, dim Separator & ErrorMarker, +added/-removed)
+              $fullHook = @(
+                  'function Get-CopilotStatuslineColors {'
+                  '    return @{'
+                  '        Context      = "$([char]0x1B)[94m"'
+                  '        Cost         = "$([char]0x1B)[93m"'
+                  '        LinesAdded   = "$([char]0x1B)[32m"'
+                  '        LinesRemoved = "$([char]0x1B)[31m"'
+                  '        AiCredits    = "$([char]0x1B)[93m"'
+                  '        Separator    = "$([char]0x1B)[2m"'
+                  '        ErrorMarker  = "$([char]0x1B)[2m"'
+                  '    }'
+                  '}'
+              ) -join "`n"
+              [System.IO.File]::WriteAllText($localHook, $fullHook, [System.Text.UTF8Encoding]::new($false))
+              $jsonHighCtx = @{
+                  cwd = $repoDir
+                  session_id = 'sess-custom-palette'
+                  context_window = @{ used_percentage = 95 }
+                  cost = @{ total_premium_requests = 2; total_lines_added = 15; total_lines_removed = 3 }
+                  ai_used = @{ formatted = '0.5' }
+              } | ConvertTo-Json -Compress
+              $outFull = ($jsonHighCtx | pwsh -NoProfile -File $statuslineScript) -join "`n"
+              if (-not $outFull.Contains("${esc}[94m") -or $outFull.Contains("${esc}[91m")) {
+                  throw "Expected fixed blue Context override across high percentage: '$outFull'"
+              }
+              if (-not $outFull.Contains("${esc}[93m2 reqs, ${esc}[32m+15${esc}[0m/${esc}[31m-3${esc}[93m lines${esc}[0m")) {
+                  throw "Expected distinct LinesAdded/LinesRemoved colors: '$outFull'"
+              }
+              if (-not $outFull.Contains("${esc}[93mAI Credits: 0.5${esc}[0m")) {
+                  throw "Expected custom yellow AiCredits: '$outFull'"
+              }
+              if (-not $outFull.Contains("${esc}[2m$([char]0x00B7)${esc}[0m")) {
+                  throw "Expected dim Separator: '$outFull'"
+              }
+
+              # Custom ErrorMarker applies to fault-isolated error segments
+              $outFullErr = ($json3 | pwsh -NoProfile -File $statuslineScript) -join "`n"
+              if (-not $outFullErr.Contains("${esc}[2mctx: ?${esc}[0m") -or
+                  -not $outFullErr.Contains("${esc}[2mcost: ?${esc}[0m") -or
+                  -not $outFullErr.Contains("${esc}[2mAI Credits: ?${esc}[0m")) {
+                  throw "Expected dim ErrorMarker on fault-isolated segments: '$outFullErr'"
+              }
+
+              # 5d. Custom colors propagate cleanly through ConvertTo-WtmuxMarkup into status-right
+              Remove-Item -LiteralPath $wtmuxLog -Force -ErrorAction Ignore
+              $origPath2 = $env:PATH
+              try {
+                  $env:PATH = "${fakeBin}:${origPath2}"
+                  $env:WTMUX = '/tmp/s,88889,9'; $env:WTMUX_PANE = '%5'; $env:WTMUX_POPUP_CONTEXT = $null
+                  $outWtmuxCustom = ($jsonHighCtx | pwsh -NoProfile -File $statuslineScript) -join "`n"
+                  if (-not [string]::IsNullOrEmpty($outWtmuxCustom)) { throw "Expected blank footer in wtmux custom color mode: '$outWtmuxCustom'" }
+                  $wtmuxContent = [System.IO.File]::ReadAllText($wtmuxLog)
+                  if (-not $wtmuxContent.Contains('#[fg=colour12]') -or
+                      -not $wtmuxContent.Contains('#[fg=colour11]2 reqs, #[fg=colour2]+15#[default]/#[fg=colour1]-3#[fg=colour11] lines#[default]') -or
+                      -not $wtmuxContent.Contains('#[dim]')) {
+                      throw "Expected custom colors converted to wtmux status-right markup, got: '$wtmuxContent'"
+                  }
+              } finally {
+                  $env:PATH = $origPath2
+                  $env:WTMUX = $null; $env:WTMUX_PANE = $null; $env:WTMUX_POPUP_CONTEXT = $null
+              }
+
+              # 5e. Environment variable override takes precedence over local hook
+              $env:COPILOT_STATUSLINE_COLOR_AI_CREDITS = '\e[96m'
+              try {
+                  $outEnv = ($jsonHighCtx | pwsh -NoProfile -File $statuslineScript) -join "`n"
+                  if (-not $outEnv.Contains("${esc}[96mAI Credits: 0.5${esc}[0m")) {
+                      throw "Expected env var COPILOT_STATUSLINE_COLOR_AI_CREDITS override: '$outEnv'"
+                  }
+              } finally {
+                  $env:COPILOT_STATUSLINE_COLOR_AI_CREDITS = $null
+              }
+          } finally {
+              if ($hadHook) {
+                  [System.IO.File]::WriteAllText($localHook, $backupHook, [System.Text.UTF8Encoding]::new($false))
+              } else {
+                  Remove-Item -LiteralPath $localHook -Force -ErrorAction Ignore
+              }
+          }
+
           Write-Host 'Copilot statusline unit tests OK'
           EOF
           pwsh -NoProfile -File "$tmp/test-copilot-statusline.ps1" "$(pwd)" "$tmp"

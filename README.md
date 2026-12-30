@@ -151,6 +151,20 @@ Install the optional `copilot` package with `./install.ps1 -Packages copilot -Ba
 Optional customization:
 - Set `$env:COPILOT_STATUSLINE_PARENT_NAME_REPOS` to a comma-separated list of repository names that should display their enclosing folder name and omit working-tree change counts.
 - Create an untracked `~/.copilot/statusline.local.ps1` defining `Resolve-CopilotStatuslineRepo` for custom per-repo display/count rules.
+- Customize segment colors via `$CopilotStatuslineColors` or `Get-CopilotStatuslineColors` in `~/.copilot/statusline.local.ps1`, or via `COPILOT_STATUSLINE_COLOR_*` environment variables (higher precedence). Supported keys: `Context` (optional fixed color across all percentages), `ContextLow`, `ContextMedium`, `ContextHigh`, `Cost`, `LinesAdded`, `LinesRemoved` (defaulting to `Cost` when unset), `AiCredits`, `Separator`, and `ErrorMarker`. Values accept ANSI SGR escape sequences (e.g. `"$([char]0x1B)[94m"`), escaped `\e[...m` strings, or bare SGR codes (e.g. `'94'`, `'2'`, `'32'`, `'31'`); invalid or missing entries fall back safely to defaults:
+
+```powershell
+# ~/.copilot/statusline.local.ps1
+$CopilotStatuslineColors = @{
+    Context      = "$([char]0x1B)[94m"
+    Cost         = "$([char]0x1B)[93m"
+    LinesAdded   = "$([char]0x1B)[32m"
+    LinesRemoved = "$([char]0x1B)[31m"
+    AiCredits    = "$([char]0x1B)[93m"
+    Separator    = "$([char]0x1B)[2m"
+    ErrorMarker  = "$([char]0x1B)[2m"
+}
+```
 - Write an alternate directory path to `~/.copilot/statusline-cwd/<session_id>` to override the Git working directory shown for an active session.
 
 ## Machine-Specific Overrides
