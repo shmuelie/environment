@@ -1,0 +1,20 @@
+[Unit]
+Description=tmux session server for %i
+Documentation=man:tmux(1)
+After=network-online.target systemd-user-sessions.service docker.service
+Wants=network-online.target
+
+[Service]
+Type=forking
+User=%i
+WorkingDirectory=~
+Environment="TERM=tmux-256color"
+Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:%h/.local/bin:%h/.cargo/bin:%h/go/bin"
+ExecStart=/usr/bin/env tmux -2 new-session -d
+ExecStop=/usr/bin/env tmux-graceful-stop
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
