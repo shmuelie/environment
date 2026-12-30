@@ -62,17 +62,6 @@ foreach ($candidate in $wtmuxCandidates) {
     }
 }
 
-# Load optional per-user local statusline hook (untracked)
-$copilotHomeDir = Join-Path -Path $HOME -ChildPath '.copilot'
-$localHookPath = Join-Path -Path $copilotHomeDir -ChildPath 'statusline.local.ps1'
-if (Test-Path -LiteralPath $localHookPath) {
-    try {
-        . $localHookPath
-    } catch {
-        Write-Verbose "Local statusline hook failed to load: $_"
-    }
-}
-
 $esc = [string][char]0x1B
 $reset = "${esc}[0m"
 $cDim = "${esc}[90m"
@@ -85,6 +74,148 @@ $symDot = [string][char]0x00B7
 $symFull = [string][char]0x2588
 $symEmpty = [string][char]0x2591
 $symOverride = [string][char]0x21AA
+
+function Resolve-StatuslineColorValue {
+    param([AllowNull()]$Value)
+
+    if ($null -eq $Value -or (-not ($Value -is [string]))) {
+        return $null
+    }
+
+    $trimmed = $Value.Trim()
+    if ([string]::IsNullOrEmpty($trimmed)) {
+        return $null
+    }
+
+    # Normalize common text escape notations (useful in environment variables)
+    $normalized = $trimmed -replace '(?i)\\(?:e|x1b|033)\[', "${esc}["
+
+    # Accept bare SGR parameter lists such as "94", "2", "1;32", "38;5;208"
+    if ($normalized -match '^[0-9]+(?:;[0-9]+)*$') {
+        return "${esc}[${normalized}m"
+    }
+
+    # Accept one or more valid ANSI SGR sequences (ESC [ ... m)
+    $sgrExactPattern = '^(?:' + [regex]::Escape($esc) + '\[[0-9;]*m)+$'
+    if ($normalized -match $sgrExactPattern) {
+        return $normalized
+    }
+
+    return $null
+}
+
+function Merge-StatuslineColorTable {
+    param(
+        [Parameter(Mandatory)]
+        [hashtable]$Target,
+
+        [AllowNull()]
+        $Source
+    )
+
+    if ($null -eq $Source) {
+        return
+    }
+
+    $validKeys = @{
+        context       = 'Context'
+        contextlow    = 'ContextLow'
+        contextmedium = 'ContextMedium'
+        contexthigh   = 'ContextHigh'
+        cost          = 'Cost'
+        linesadded    = 'LinesAdded'
+        linesremoved  = 'LinesRemoved'
+        aicredits     = 'AiCredits'
+        separator     = 'Separator'
+        errormarker   = 'ErrorMarker'
+    }
+
+    if ($Source -is [System.Collections.IDictionary]) {
+        foreach ($entry in $Source.GetEnumerator()) {
+            $keyName = "$($entry.Key)".ToLowerInvariant()
+            if ($validKeys.ContainsKey($keyName)) {
+                $resolved = Resolve-StatuslineColorValue -Value $entry.Value
+                if ($null -ne $resolved) {
+                    $Target[$validKeys[$keyName]] = $resolved
+                }
+            }
+        }
+    } elseif (-not ($Source -is [string]) -and (-not ($Source -is [ValueType]))) {
+        foreach ($prop in $Source.PSObject.Properties) {
+            $keyName = "$($prop.Name)".ToLowerInvariant()
+            if ($validKeys.ContainsKey($keyName)) {
+                $resolved = Resolve-StatuslineColorValue -Value $prop.Value
+                if ($null -ne $resolved) {
+                    $Target[$validKeys[$keyName]] = $resolved
+                }
+            }
+        }
+    }
+}
+
+# Load optional per-user local statusline hook (untracked)
+$copilotHomeDir = Join-Path -Path $HOME -ChildPath '.copilot'
+$localHookPath = Join-Path -Path $copilotHomeDir -ChildPath 'statusline.local.ps1'
+if (Test-Path -LiteralPath $localHookPath) {
+    try {
+        . $localHookPath
+    } catch {
+        Write-Verbose "Local statusline hook failed to load: $_"
+    }
+}
+
+# Resolve segment colors: defaults < $CopilotStatuslineColors < Get-CopilotStatuslineColors < env vars
+$colors = @{
+    Context       = $null
+    ContextLow    = $cGreen
+    ContextMedium = $cYellow
+    ContextHigh   = $cRed
+    Cost          = $cCyan
+    LinesAdded    = $null
+    LinesRemoved  = $null
+    AiCredits     = $cMagenta
+    Separator     = $cDim
+    ErrorMarker   = $cRed
+}
+
+try {
+    $localColorVar = Get-Variable -Name CopilotStatuslineColors -ErrorAction Ignore
+    if ($null -ne $localColorVar -and $null -ne $localColorVar.Value) {
+        Merge-StatuslineColorTable -Target $colors -Source $localColorVar.Value
+    }
+} catch {
+    Write-Verbose "Failed to apply CopilotStatuslineColors overrides: $_"
+}
+
+try {
+    if ($null -ne (Get-Command -Name Get-CopilotStatuslineColors -ErrorAction Ignore)) {
+        $hookColors = Get-CopilotStatuslineColors
+        Merge-StatuslineColorTable -Target $colors -Source $hookColors
+    }
+} catch {
+    Write-Verbose "Get-CopilotStatuslineColors hook failed: $_"
+}
+
+$colorEnvMap = @{
+    COPILOT_STATUSLINE_COLOR_CONTEXT        = 'Context'
+    COPILOT_STATUSLINE_COLOR_CONTEXT_LOW    = 'ContextLow'
+    COPILOT_STATUSLINE_COLOR_CONTEXT_MEDIUM = 'ContextMedium'
+    COPILOT_STATUSLINE_COLOR_CONTEXT_HIGH   = 'ContextHigh'
+    COPILOT_STATUSLINE_COLOR_COST           = 'Cost'
+    COPILOT_STATUSLINE_COLOR_LINES_ADDED    = 'LinesAdded'
+    COPILOT_STATUSLINE_COLOR_LINES_REMOVED  = 'LinesRemoved'
+    COPILOT_STATUSLINE_COLOR_AI_CREDITS     = 'AiCredits'
+    COPILOT_STATUSLINE_COLOR_SEPARATOR      = 'Separator'
+    COPILOT_STATUSLINE_COLOR_ERROR_MARKER   = 'ErrorMarker'
+}
+foreach ($envEntry in $colorEnvMap.GetEnumerator()) {
+    $envVal = [Environment]::GetEnvironmentVariable($envEntry.Key)
+    $resolvedEnv = Resolve-StatuslineColorValue -Value $envVal
+    if ($null -ne $resolvedEnv) {
+        $colors[$envEntry.Value] = $resolvedEnv
+    }
+}
+$cErrorMarker = $colors['ErrorMarker']
 
 function Get-VisibleLength {
     param([string]$Text)
@@ -239,7 +370,7 @@ try {
         }
     }
 } catch {
-    $gitSegment = "${cRed}git: ?${reset}"
+    $gitSegment = "${cErrorMarker}git: ?${reset}"
 }
 
 # Segment 2: Context window usage bar (fault-isolated)
@@ -285,7 +416,15 @@ if ($null -ne $payload -and $payload.PSObject.Properties['context_window'] -and 
         $clamped = [Math]::Max(0.0, [Math]::Min(100.0, $pct))
         $filledCount = [int][Math]::Round($clamped / 10.0)
         $emptyCount = 10 - $filledCount
-        $barColor = if ($clamped -ge 85.0) { $cRed } elseif ($clamped -ge 60.0) { $cYellow } else { $cGreen }
+        $barColor = if ($null -ne $colors['Context']) {
+            $colors['Context']
+        } elseif ($clamped -ge 85.0) {
+            $colors['ContextHigh']
+        } elseif ($clamped -ge 60.0) {
+            $colors['ContextMedium']
+        } else {
+            $colors['ContextLow']
+        }
         $bar = ($symFull * $filledCount) + ($symEmpty * $emptyCount)
         $pctText = '{0:0}%' -f $clamped
         $tokenSuffix = if ($hasCurrentTokens) {
@@ -297,7 +436,7 @@ if ($null -ne $payload -and $payload.PSObject.Properties['context_window'] -and 
         }
         $ctxSegment = "${barColor}${bar} ${pctText}${tokenSuffix}${reset}"
     } catch {
-        $ctxSegment = "${cRed}ctx: ?${reset}"
+        $ctxSegment = "${cErrorMarker}ctx: ?${reset}"
     }
 }
 
@@ -307,10 +446,11 @@ if ($null -ne $payload -and $payload.PSObject.Properties['cost'] -and $null -ne 
     try {
         $costObj = $payload.cost
         $inv = [System.Globalization.CultureInfo]::InvariantCulture
+        $cCost = $colors['Cost']
         if ($costObj -is [ValueType] -or $costObj -is [string]) {
             $costUsd = [double]$costObj
             if ($costUsd -gt 0) {
-                $costSegment = "${cCyan}`$$($costUsd.ToString('0.00', $inv))${reset}"
+                $costSegment = "${cCost}`$$($costUsd.ToString('0.00', $inv))${reset}"
             }
         } else {
             $recognized = $false
@@ -335,12 +475,19 @@ if ($null -ne $payload -and $payload.PSObject.Properties['cost'] -and $null -ne 
 
             $hasAdded = $costObj.PSObject.Properties['total_lines_added'] -and $null -ne $costObj.total_lines_added
             $hasRemoved = $costObj.PSObject.Properties['total_lines_removed'] -and $null -ne $costObj.total_lines_removed
+            $lineSegment = $null
             if ($hasAdded -or $hasRemoved) {
                 $recognized = $true
                 $added = if ($hasAdded) { [int][Math]::Round([double]$costObj.total_lines_added) } else { 0 }
                 $removed = if ($hasRemoved) { [int][Math]::Round([double]$costObj.total_lines_removed) } else { 0 }
                 if (($added + $removed) -gt 0) {
-                    $costParts.Add("+${added}/-${removed} lines")
+                    if ($null -ne $colors['LinesAdded'] -or $null -ne $colors['LinesRemoved']) {
+                        $cAdded = if ($null -ne $colors['LinesAdded']) { $colors['LinesAdded'] } else { $cCost }
+                        $cRemoved = if ($null -ne $colors['LinesRemoved']) { $colors['LinesRemoved'] } else { $cCost }
+                        $lineSegment = "${cAdded}+${added}${reset}/${cRemoved}-${removed}${cCost} lines"
+                    } else {
+                        $costParts.Add("+${added}/-${removed} lines")
+                    }
                 }
             }
 
@@ -348,12 +495,18 @@ if ($null -ne $payload -and $payload.PSObject.Properties['cost'] -and $null -ne 
                 throw 'Unrecognized cost payload'
             }
 
-            if ($costParts.Count -gt 0) {
-                $costSegment = "${cCyan}$($costParts -join ', ')${reset}"
+            if ($null -ne $lineSegment) {
+                if ($costParts.Count -gt 0) {
+                    $costSegment = "${cCost}$($costParts -join ', '), ${lineSegment}${reset}"
+                } else {
+                    $costSegment = "${lineSegment}${reset}"
+                }
+            } elseif ($costParts.Count -gt 0) {
+                $costSegment = "${cCost}$($costParts -join ', ')${reset}"
             }
         }
     } catch {
-        $costSegment = "${cRed}cost: ?${reset}"
+        $costSegment = "${cErrorMarker}cost: ?${reset}"
     }
 }
 
@@ -378,9 +531,9 @@ if ($null -ne $payload -and $payload.PSObject.Properties['ai_used'] -and $null -
         } else {
             throw 'Unrecognized ai_used payload'
         }
-        $aiSegment = "${cMagenta}AI Credits: ${aiText}${reset}"
+        $aiSegment = "$($colors['AiCredits'])AI Credits: ${aiText}${reset}"
     } catch {
-        $aiSegment = "${cRed}AI Credits: ?${reset}"
+        $aiSegment = "${cErrorMarker}AI Credits: ?${reset}"
     }
 }
 
@@ -390,7 +543,7 @@ foreach ($item in @($ctxSegment, $costSegment, $aiSegment)) {
         $rightItems.Add($item)
     }
 }
-$separator = " ${cDim}${symDot}${reset} "
+$separator = " $($colors['Separator'])${symDot}${reset} "
 $rightSegment = if ($rightItems.Count -gt 0) { $rightItems -join $separator } else { '' }
 
 $ownsWtmux = ($null -ne (Get-Command -Name Test-WtmuxStatusBarOwner -ErrorAction Ignore)) -and [bool](Test-WtmuxStatusBarOwner)
