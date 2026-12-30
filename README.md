@@ -20,6 +20,7 @@ Unix packages follow a GNU Stow-compatible layout mirroring `$HOME`:
 | `wtmux/` | `.wtmux.conf` | `$HOME` | Opt-in Windows [`wtmux`](https://github.com/shmuelie/windows-tmux) package (`./install.ps1 -Packages wtmux`) |
 | `copilot/` | `copilot-statusline.cmd`, `copilot-statusline.ps1`, `copilot-statusline.GitStatusSummary.ps1` | `$HOME/.copilot` | Opt-in Copilot CLI custom status line (`./install.ps1 -Packages copilot`) |
 | `dsc/` | `dev-setup.dsc.yaml`, `linux.dsc.yaml`, `windows.dsc.yaml`, `modules.dsc.yaml`, `workstation-linux.dsc.yaml`, `workstation-windows.dsc.yaml` | — | Portable user-scoped and OS-level workstation Microsoft DSC v3 configurations using native [`shmuelie/Shmuelie.Dsc`](https://github.com/shmuelie/Shmuelie.Dsc) tools |
+| `.configurations/` | `configuration.dsc.yaml`, `linux.dsc.yaml` | — | Contributor DSC v3 / WinGet configurations installing local CI and validation prerequisites |
 
 ## Prerequisites & Companion Repositories
 
@@ -193,6 +194,23 @@ Run `~/upgrade.sh` (or `./bash/upgrade.sh`) to refresh `shmuelie/bash-scripts`, 
 Optional environment overrides: `SOURCE_REPOS` (default `$HOME/sources/repos`), `COPILOT_UPDATE_CHANNEL` (default stable; e.g. `prerelease`), and `UPGRADE_CMAKE` (default `cmake`).
 
 ## Validation
+
+### Contributor Prerequisites (`.configurations/`)
+
+Use the DSC v3 configurations under `.configurations/` to verify or install all local linting and validation prerequisites matching `.github/workflows/ci.yml`:
+
+```powershell
+# Windows (WinGet Configuration / DSC v3)
+winget configure validate --file .configurations/configuration.dsc.yaml
+winget configure test --file .configurations/configuration.dsc.yaml
+winget configure --file .configurations/configuration.dsc.yaml
+```
+
+```bash
+# Debian / Ubuntu Linux (DSC v3)
+dsc config test --file .configurations/linux.dsc.yaml
+sudo -E dsc config set --file .configurations/linux.dsc.yaml
+```
 
 GitHub Actions (`.github/workflows/ci.yml`) validates every push and pull request:
 

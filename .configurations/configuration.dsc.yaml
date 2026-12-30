@@ -1,0 +1,189 @@
+# WinGet Configuration (DSC v3) for shmuelie/environment contributors on Windows.
+#
+# Validate schema/structure without applying:
+#   winget configure validate --file .configurations/configuration.dsc.yaml
+#
+# Check current machine state without modifying anything:
+#   winget configure test --file .configurations/configuration.dsc.yaml
+#   dsc config test --file .configurations/configuration.dsc.yaml
+#
+# Apply contributor prerequisites:
+#   winget configure --file .configurations/configuration.dsc.yaml
+#   dsc config set --file .configurations/configuration.dsc.yaml
+$schema: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/2023/08/config/document.json
+metadata:
+  winget:
+    processor:
+      identifier: dscv3
+
+resources:
+  - name: Git
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Install Git for version control and git config validation
+    properties:
+      id: Git.Git
+      source: winget
+
+  - name: GitHubCli
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Install GitHub CLI (gh)
+    properties:
+      id: GitHub.cli
+      source: winget
+
+  - name: PowerShell7
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Install PowerShell 7 (pwsh) for script validation and unit tests
+    properties:
+      id: Microsoft.PowerShell
+      source: winget
+
+  - name: Jq
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Install jq for JSON schema validation
+    properties:
+      id: jqlang.jq
+      source: winget
+
+  - name: ShellCheck
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Install ShellCheck for Bash and POSIX sh linting
+    properties:
+      id: koalaman.shellcheck
+      source: winget
+
+  - name: Python3
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Install Python 3 for YAML, line-ending, and DSC validation scripts
+    properties:
+      id: Python.Python.3.13
+      source: winget
+
+  - name: MicrosoftDsc
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Install Microsoft DSC v3 CLI (dsc)
+    properties:
+      id: Microsoft.DSC
+      source: winget
+
+  - name: PSScriptAnalyzer
+    type: Microsoft.PowerShell.PSResourceGet/PSResourceList
+    dependsOn:
+      - PowerShell7
+    metadata:
+      description: Install PSScriptAnalyzer for PowerShell linting matching CI
+    properties:
+      repositoryName: PSGallery
+      trustedRepository: true
+      resources:
+        - name: PSScriptAnalyzer
+          scope: CurrentUser
+
+  - name: PyYaml
+    type: Microsoft.DSC.Transitional/PowerShellScript
+    dependsOn:
+      - Python3
+    metadata:
+      description: Ensure PyYAML is installed for local DSC v3 YAML validation
+    properties:
+      getScript: |
+        $py = Get-Command python -ErrorAction Ignore
+        if (-not $py) { $py = Get-Command python3 -ErrorAction Ignore }
+        $installed = $false
+        if ($py) {
+            & $py.Source -c "import yaml" 2>$null
+            $installed = ($LASTEXITCODE -eq 0)
+        }
+        return @{ installed = $installed }
+      testScript: |
+        $py = Get-Command python -ErrorAction Ignore
+        if (-not $py) { $py = Get-Command python3 -ErrorAction Ignore }
+        if (-not $py) { return $false }
+        & $py.Source -c "import yaml" 2>$null
+        return ($LASTEXITCODE -eq 0)
+      setScript: |
+        $ErrorActionPreference = 'Stop'
+        $py = Get-Command python -ErrorAction Ignore
+        if (-not $py) { $py = Get-Command python3 -ErrorAction Ignore }
+        if (-not $py) { throw 'Python 3 was not found on PATH.' }
+        & $py.Source -m pip install --user --quiet pyyaml
+        if ($LASTEXITCODE -ne 0) { throw "pip install pyyaml failed with exit code $LASTEXITCODE." }
+
+  - name: ShmuelieDscTools
+    type: Microsoft.DSC.Transitional/PowerShellScript
+    dependsOn:
+      - MicrosoftDsc
+    metadata:
+      description: Ensure shmuelie-dsc-fs and shmuelie-dsc-devtools NativeAOT tools are installed for local dsc/*.dsc.yaml validation
+    properties:
+      input:
+        tools:
+          - shmuelie-dsc-fs
+          - shmuelie-dsc-devtools
+      getScript: |
+        param($cfg)
+        $present = @()
+        $missing = @()
+        foreach ($tool in @($cfg.tools)) {
+            if (Get-Command $tool -ErrorAction Ignore) {
+                $present += $tool
+            } else {
+                $missing += $tool
+            }
+        }
+        return @{ present = $present; missing = $missing }
+      testScript: |
+        param($cfg)
+        foreach ($tool in @($cfg.tools)) {
+            if (-not (Get-Command $tool -ErrorAction Ignore)) {
+                return $false
+            }
+        }
+        return $true
+      setScript: |
+        param($cfg)
+        $ErrorActionPreference = 'Stop'
+        $arch = if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [System.Runtime.InteropServices.Architecture]::Arm64) { 'win-arm64' } else { 'win-x64' }
+        $installDir = Join-Path -Path $env:LOCALAPPDATA -ChildPath 'Shmuelie.Dsc'
+        New-Item -ItemType Directory -Path $installDir -Force | Out-Null
+        $baseUrl = 'https://github.com/shmuelie/Shmuelie.Dsc/releases/latest/download'
+        $tmpDir = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('shmuelie-dsc-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
+        try {
+            $sumsPath = Join-Path -Path $tmpDir -ChildPath 'SHA256SUMS.txt'
+            Invoke-WebRequest -Uri "$baseUrl/SHA256SUMS.txt" -OutFile $sumsPath -UseBasicParsing
+            $sums = @{}
+            foreach ($line in Get-Content -LiteralPath $sumsPath) {
+                if ($line -match '^([0-9a-fA-F]{64})\s+\*?(.+)$') {
+                    $sums[$Matches[2].Trim()] = $Matches[1].ToLowerInvariant()
+                }
+            }
+            foreach ($tool in @($cfg.tools)) {
+                if (Get-Command $tool -ErrorAction Ignore) { continue }
+                $asset = "$tool-$arch.zip"
+                $zipPath = Join-Path -Path $tmpDir -ChildPath $asset
+                Invoke-WebRequest -Uri "$baseUrl/$asset" -OutFile $zipPath -UseBasicParsing
+                if ($sums.ContainsKey($asset)) {
+                    $actual = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+                    if ($actual -ne $sums[$asset]) {
+                        throw "SHA-256 mismatch for $asset (expected $($sums[$asset]), got $actual)."
+                    }
+                }
+                Expand-Archive -LiteralPath $zipPath -DestinationPath $installDir -Force
+            }
+            $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+            $entries = @($userPath -split ';' | Where-Object { $_ })
+            if ($entries -notcontains $installDir) {
+                $newPath = (@($entries) + $installDir) -join ';'
+                [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
+            }
+        } finally {
+            Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction Ignore
+        }
