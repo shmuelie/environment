@@ -106,7 +106,7 @@ emit_dsc() {
     target=${target%/}
     [ -n "$target" ] || target="/"
 
-    printf '%s\n' '$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+    printf '%s\n' "\$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json"
     printf '%s\n' 'resources:'
 
     for pkg in "${packages[@]}"; do
