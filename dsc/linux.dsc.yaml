@@ -1,0 +1,87 @@
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+parameters:
+  repoRoot:
+    type: string
+    description: Absolute path to the local shmuelie/environment repository checkout.
+  homeDir:
+    type: string
+    description: Target user home directory (for example, $HOME).
+resources:
+  - name: Include shared developer tools and Copilot plugins
+    type: Microsoft.DSC/Include
+    properties:
+      configurationFile: dev-setup.dsc.yaml
+
+  - name: Ensure gh config directory exists
+    type: Shmuelie.Dsc.FileSystem/Directory
+    properties:
+      path: "[concat(parameters('homeDir'), '/.config/gh')]"
+      ensure: true
+
+  - name: Symlink bash .bashrc
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    properties:
+      path: "[concat(parameters('homeDir'), '/.bashrc')]"
+      target: "[concat(parameters('repoRoot'), '/bash/.bashrc')]"
+
+  - name: Symlink bash .bash_aliases
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    properties:
+      path: "[concat(parameters('homeDir'), '/.bash_aliases')]"
+      target: "[concat(parameters('repoRoot'), '/bash/.bash_aliases')]"
+
+  - name: Symlink bash .bash_exports
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    properties:
+      path: "[concat(parameters('homeDir'), '/.bash_exports')]"
+      target: "[concat(parameters('repoRoot'), '/bash/.bash_exports')]"
+
+  - name: Symlink bash .inputrc
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    properties:
+      path: "[concat(parameters('homeDir'), '/.inputrc')]"
+      target: "[concat(parameters('repoRoot'), '/bash/.inputrc')]"
+
+  - name: Symlink bash .profile
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    properties:
+      path: "[concat(parameters('homeDir'), '/.profile')]"
+      target: "[concat(parameters('repoRoot'), '/bash/.profile')]"
+
+  - name: Symlink bash upgrade.sh
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    properties:
+      path: "[concat(parameters('homeDir'), '/upgrade.sh')]"
+      target: "[concat(parameters('repoRoot'), '/bash/upgrade.sh')]"
+
+  - name: Symlink git .gitconfig
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    properties:
+      path: "[concat(parameters('homeDir'), '/.gitconfig')]"
+      target: "[concat(parameters('repoRoot'), '/git/.gitconfig')]"
+
+  - name: Symlink git .gitattributes
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    properties:
+      path: "[concat(parameters('homeDir'), '/.gitattributes')]"
+      target: "[concat(parameters('repoRoot'), '/git/.gitattributes')]"
+
+  - name: Symlink nano .nanorc
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    properties:
+      path: "[concat(parameters('homeDir'), '/.nanorc')]"
+      target: "[concat(parameters('repoRoot'), '/nano/.nanorc')]"
+
+  - name: Symlink tmux .tmux.conf
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    properties:
+      path: "[concat(parameters('homeDir'), '/.tmux.conf')]"
+      target: "[concat(parameters('repoRoot'), '/tmux/.tmux.conf')]"
+
+  - name: Symlink gh config.yml
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc.FileSystem/Directory', 'Ensure gh config directory exists')]"
+    properties:
+      path: "[concat(parameters('homeDir'), '/.config/gh/config.yml')]"
+      target: "[concat(parameters('repoRoot'), '/gh/.config/gh/config.yml')]"
