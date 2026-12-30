@@ -601,7 +601,6 @@ jobs:
           explicitdir="$tmp/explicit-dir"
           mkdir -p "$fakebin" "$workdir" "$explicitdir"
 
-          real_pwsh="$(command -v pwsh)"
           popup_log="$tmp/popup-child.log"
           cat > "$fakebin/pwsh" <<EOF
           #!/bin/sh
@@ -614,16 +613,16 @@ jobs:
 
           cat > "$tmp/test-start-wtmux-popup.ps1" <<'EOF'
           $ErrorActionPreference = 'Stop'
-          $realPwsh = $args[0]
-          $popupScript = $args[1]
-          $fakeBin = $args[2]
-          $workDir = (Resolve-Path -LiteralPath $args[3]).ProviderPath
-          $explicitDir = (Resolve-Path -LiteralPath $args[4]).ProviderPath
-          $popupLog = $args[5]
-          $wtmuxPid = $args[6]
+          $popupScript = $args[0]
+          $fakeBin = $args[1]
+          $workDir = (Resolve-Path -LiteralPath $args[2]).ProviderPath
+          $explicitDir = (Resolve-Path -LiteralPath $args[3]).ProviderPath
+          $popupLog = $args[4]
+          $wtmuxPid = $args[5]
 
           $origPath = $env:PATH
           try {
+              # Call the script in this host so a new pwsh cannot prepend its own directory.
               $env:PATH = "${fakeBin}$([System.IO.Path]::PathSeparator)${origPath}"
               $env:POWERSHELL_NONINTERACTIVE = '1'
               $env:WTMUX_POPUP_CONTEXT = $null
@@ -633,14 +632,14 @@ jobs:
               $env:WTMUX_PANE = '%7'
               Push-Location -LiteralPath $workDir
               try {
-                  $out = & $realPwsh -NoProfile -NonInteractive -File $popupScript 2>&1
+                  $out = & $popupScript 2>&1
                   if ($LASTEXITCODE -ne 0) {
                       throw "Expected exit 0 without -PaneDirectory, got $LASTEXITCODE ($($out -join '; '))"
                   }
               } finally {
                   Pop-Location
               }
-              $logged = @(Get-Content -LiteralPath $popupLog)
+              $logged = @(Get-Content -LiteralPath $popupLog -Encoding UTF8)
               $loggedCwd = (Resolve-Path -LiteralPath $logged[0]).ProviderPath
               if ($loggedCwd -ne $workDir -or
                   $logged[1] -ne "/tmp/wtmux.sock,$wtmuxPid,0|%7" -or
@@ -657,14 +656,14 @@ jobs:
               $env:WTMUX_PANE = '%9'
               Push-Location -LiteralPath $workDir
               try {
-                  $out = & $realPwsh -NoProfile -NonInteractive -File $popupScript -PaneDirectory "  $explicitDir  " 2>&1
+                  $out = & $popupScript -PaneDirectory "  $explicitDir  " 2>&1
                   if ($LASTEXITCODE -ne 0) {
                       throw "Expected exit 0 with -PaneDirectory, got $LASTEXITCODE ($($out -join '; '))"
                   }
               } finally {
                   Pop-Location
               }
-              $loggedExplicit = @(Get-Content -LiteralPath $popupLog)
+              $loggedExplicit = @(Get-Content -LiteralPath $popupLog -Encoding UTF8)
               $loggedExplicitCwd = (Resolve-Path -LiteralPath $loggedExplicit[0]).ProviderPath
               if ($loggedExplicitCwd -ne $explicitDir -or
                   $loggedExplicit[1] -ne "$wtmuxPid,0|%9" -or
@@ -677,7 +676,7 @@ jobs:
               $env:WTMUX = $null
               $errMissing = & {
                   $ErrorActionPreference = 'Continue'
-                  (& $realPwsh -NoProfile -NonInteractive -File $popupScript 2>&1) -join "`n"
+                  (& $popupScript 2>&1) -join "`n"
               }
               if ($LASTEXITCODE -eq 0 -or ($errMissing -notmatch 'requires inherited WTMUX')) {
                   throw "Expected missing WTMUX error, got exit $LASTEXITCODE ($errMissing)"
@@ -695,7 +694,7 @@ jobs:
 
           Write-Host 'Start-WtmuxPopup unit tests OK'
           EOF
-          "$real_pwsh" -NoProfile -File "$tmp/test-start-wtmux-popup.ps1" "$real_pwsh" "$(pwd)/powershell/Start-WtmuxPopup.ps1" "$fakebin" "$workdir" "$explicitdir" "$popup_log" "$wtmux_pid"
+          pwsh -NoProfile -NonInteractive -File "$tmp/test-start-wtmux-popup.ps1" "$(pwd)/powershell/Start-WtmuxPopup.ps1" "$fakebin" "$workdir" "$explicitdir" "$popup_log" "$wtmux_pid"
 
       - name: Unit-test Write-EnvironmentPrompt (inline, SSH, wtmux, popup, resolvers)
         shell: bash

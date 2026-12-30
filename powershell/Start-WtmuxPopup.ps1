@@ -76,9 +76,9 @@ if ([string]::IsNullOrWhiteSpace($targetDir) -or
     exit 1
 }
 
-$pwshCommand = Get-Command -Name 'pwsh.exe' -CommandType Application -ErrorAction Ignore
+$pwshCommand = Get-Command -Name 'pwsh.exe' -CommandType Application -ErrorAction Ignore | Select-Object -First 1
 if ($null -eq $pwshCommand) {
-    $pwshCommand = Get-Command -Name 'pwsh' -CommandType Application -ErrorAction Ignore
+    $pwshCommand = Get-Command -Name 'pwsh' -CommandType Application -ErrorAction Ignore | Select-Object -First 1
 }
 if ($null -eq $pwshCommand) {
     Show-PopupStartupFailure -Message 'Unable to locate pwsh executable on PATH.'
