@@ -1,0 +1,19 @@
+[Unit]
+Description=Save ad-hoc tmux sessions on shutdown for %i
+Documentation=man:tmux(1)
+After=systemd-user-sessions.service
+Before=tmux@%i.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=%i
+WorkingDirectory=~
+Environment="TERM=tmux-256color"
+Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:%h/.local/bin:%h/.cargo/bin:%h/go/bin"
+ExecStart=/usr/bin/env true
+ExecStop=/usr/bin/env tmux-graceful-stop
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
