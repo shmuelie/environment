@@ -29,6 +29,9 @@ jobs:
           if [ -f install.sh ]; then
             files+=(install.sh)
           fi
+          if [ -f systemd/tmux-graceful-stop ]; then
+            files+=(systemd/tmux-graceful-stop)
+          fi
           bash -n "${files[@]}"
           shellcheck -s bash "${files[@]}"
           sh -n bash/.profile
@@ -1052,6 +1055,100 @@ jobs:
 
           print("DSC v3 YAML configs and Linux/Windows emitters OK")
           PY
+
+      - name: Validate tmux resurrect config and systemd units
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          with open("tmux/.tmux.conf", "r", encoding="utf-8") as f:
+              conf = f.read()
+
+          for required in [
+              "@resurrect-capture-pane-contents 'on'",
+              "@resurrect-strategy-vim 'session'",
+              "@resurrect-strategy-nvim 'session'",
+              "@resurrect-processes 'tmux-restore-copilot ssh nano mc zfs-tui qmp-tui watch journalctl'",
+              "@resurrect-hook-post-save-layout",
+              "tmux-resurrect-copilot-save",
+              "@continuum-save-interval '0'",
+              "@continuum-restore 'on'",
+              "@plugin 'tmux-plugins/tmux-resurrect'",
+              "@plugin 'tmux-plugins/tmux-continuum'",
+          ]:
+              assert required in conf, f"Missing expected tmux.conf directive: {required}"
+
+          idx_status_right = conf.index("set -g status-right")
+          idx_resurrect = conf.index("@plugin 'tmux-plugins/tmux-resurrect'")
+          idx_continuum = conf.index("@plugin 'tmux-plugins/tmux-continuum'")
+          idx_tpm_run = conf.index("run '~/.tmux/plugins/tpm/tpm'")
+          assert idx_status_right < idx_resurrect < idx_continuum < idx_tpm_run, (
+              "tmux-continuum must be loaded last after status-right and tmux-resurrect, before tpm run"
+          )
+
+          for unit in ["systemd/tmux@.service", "systemd/tmux-resurrect-shutdown@.service"]:
+              with open(unit, "r", encoding="utf-8") as f:
+                  text = f.read()
+              for section in ["[Unit]", "[Service]", "[Install]"]:
+                  assert section in text, f"{unit}: missing {section}"
+              assert "User=%i" in text, f"{unit}: must use template User=%i"
+              assert "WorkingDirectory=~" in text, f"{unit}: must use WorkingDirectory=~"
+              assert "/home/" not in text, f"{unit}: must not hardcode /home/ paths"
+          print("tmux.conf and systemd unit static checks OK")
+          PY
+
+          # Verify systemd unit syntax via systemd-analyze when available
+          if command -v systemd-analyze >/dev/null 2>&1; then
+            tmp_units=$(mktemp -d)
+            trap 'rm -rf "$tmp_units"' EXIT
+            cp systemd/tmux@.service "$tmp_units/tmux@root.service"
+            cp systemd/tmux-resurrect-shutdown@.service "$tmp_units/tmux-resurrect-shutdown@root.service"
+            systemd-analyze verify "$tmp_units/tmux@root.service" "$tmp_units/tmux-resurrect-shutdown@root.service"
+          fi
+
+          # Unit-test systemd/tmux-graceful-stop with mock tmux and save.sh
+          tmp_test=$(mktemp -d)
+          trap 'rm -rf "${tmp_units:-}" "$tmp_test"' EXIT
+          mkdir -p "$tmp_test/bin" "$tmp_test/home/.tmux/plugins/tmux-resurrect/scripts"
+
+          # 1. No running tmux server -> exits 0 cleanly without error
+          cat >"$tmp_test/bin/tmux" <<'EOF'
+          #!/usr/bin/env bash
+          exit 1
+          EOF
+          chmod +x "$tmp_test/bin/tmux"
+          PATH="$tmp_test/bin:$PATH" HOME="$tmp_test/home" ./systemd/tmux-graceful-stop
+
+          # 2. Running server + pane child process -> invokes save.sh quiet, sends SIGTERM, calls kill-server
+          bash -c 'sleep 30 & echo $! > "'"$tmp_test"'/child.pid"; wait' &
+          pane_pid=$!
+          for _ in $(seq 1 40); do
+            [ -s "$tmp_test/child.pid" ] && break
+            sleep 0.05
+          done
+          child_pid=$(cat "$tmp_test/child.pid")
+          cat >"$tmp_test/home/.tmux/plugins/tmux-resurrect/scripts/save.sh" <<EOF
+          #!/usr/bin/env bash
+          printf 'save:%s\n' "\$*" >> "$tmp_test/events.log"
+          EOF
+          chmod +x "$tmp_test/home/.tmux/plugins/tmux-resurrect/scripts/save.sh"
+
+          cat >"$tmp_test/bin/tmux" <<EOF
+          #!/usr/bin/env bash
+          case "\$1" in
+            list-sessions) exit 0 ;;
+            list-panes) echo "$pane_pid" ;;
+            kill-server) printf 'kill-server\n' >> "$tmp_test/events.log" ;;
+          esac
+          EOF
+          chmod +x "$tmp_test/bin/tmux"
+
+          PATH="$tmp_test/bin:$PATH" HOME="$tmp_test/home" ./systemd/tmux-graceful-stop --timeout 5
+          wait "$pane_pid" 2>/dev/null || true
+          grep -qx 'save:quiet' "$tmp_test/events.log"
+          grep -qx 'kill-server' "$tmp_test/events.log"
+          ! kill -0 "$child_pid" 2>/dev/null
+          echo "tmux-graceful-stop unit tests OK"
 
       - name: Verify LF line endings and trailing newlines
         shell: bash
