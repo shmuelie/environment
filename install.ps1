@@ -21,8 +21,8 @@
     replacing them. Without -Backup, conflicting files are reported as errors
     and left untouched.
 .PARAMETER EmitDscConfig
-    Emit a resolved DSC v3 YAML document (Shmuelie.Dsc/SymbolicLinkList) to
-    stdout for the selected packages without modifying the filesystem.
+    Emit a resolved DSC v3 YAML document (Shmuelie.Dsc.FileSystem/SymbolicLink)
+    to stdout for the selected packages without modifying the filesystem.
 .EXAMPLE
     ./install.ps1 -WhatIf
     Preview all link operations without modifying the filesystem.
@@ -188,16 +188,20 @@ if ($EmitDscConfig) {
     $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add('$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json')
     $lines.Add('resources:')
-    $lines.Add('  - name: Symlink environment dotfiles')
-    $lines.Add('    type: Shmuelie.Dsc/SymbolicLinkList')
-    $lines.Add('    properties:')
-    $lines.Add('      Name: environment-dotfiles')
-    $lines.Add('      Links:')
+    $index = 0
     foreach ($mapping in $mappings) {
-        $yamlPath = ConvertTo-Json -InputObject ([System.IO.Path]::GetFullPath($mapping.Destination))
-        $yamlTarget = ConvertTo-Json -InputObject ([System.IO.Path]::GetFullPath($mapping.Source))
-        $lines.Add("        - Path: $yamlPath")
-        $lines.Add("          Target: $yamlTarget")
+        $index++
+        $fullDest = [System.IO.Path]::GetFullPath($mapping.Destination)
+        $fullSrc = [System.IO.Path]::GetFullPath($mapping.Source)
+        $leafName = [System.IO.Path]::GetFileName($fullDest)
+        $yamlName = ConvertTo-Json -InputObject ("Symlink $leafName ($index)")
+        $yamlPath = ConvertTo-Json -InputObject $fullDest
+        $yamlTarget = ConvertTo-Json -InputObject $fullSrc
+        $lines.Add("  - name: $yamlName")
+        $lines.Add('    type: Shmuelie.Dsc.FileSystem/SymbolicLink')
+        $lines.Add('    properties:')
+        $lines.Add("      path: $yamlPath")
+        $lines.Add("      target: $yamlTarget")
     }
     Write-Output ($lines -join "`n")
     exit 0

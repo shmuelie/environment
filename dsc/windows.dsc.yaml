@@ -1,0 +1,114 @@
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+parameters:
+  repoRoot:
+    type: string
+    description: Absolute path to the local shmuelie/environment repository checkout.
+  homeDir:
+    type: string
+    description: Target user home directory (for example, $HOME).
+  profileDir:
+    type: string
+    description: Target PowerShell profile directory (for example, Split-Path $PROFILE -Parent).
+resources:
+  - name: Include shared developer tools and Copilot plugins
+    type: Microsoft.DSC/Include
+    properties:
+      configurationFile: dev-setup.dsc.yaml
+
+  - name: Ensure PowerShell profile directory exists
+    type: Shmuelie.Dsc.FileSystem/Directory
+    properties:
+      path: "[parameters('profileDir')]"
+      ensure: true
+
+  - name: Symlink Import-EnvironmentProfile.ps1
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc.FileSystem/Directory', 'Ensure PowerShell profile directory exists')]"
+    properties:
+      path: "[concat(parameters('profileDir'), '/Import-EnvironmentProfile.ps1')]"
+      target: "[concat(parameters('repoRoot'), '/powershell/Import-EnvironmentProfile.ps1')]"
+
+  - name: Symlink Microsoft.PowerShell_PSReadLineConfig.ps1
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc.FileSystem/Directory', 'Ensure PowerShell profile directory exists')]"
+    properties:
+      path: "[concat(parameters('profileDir'), '/Microsoft.PowerShell_PSReadLineConfig.ps1')]"
+      target: "[concat(parameters('repoRoot'), '/powershell/Microsoft.PowerShell_PSReadLineConfig.ps1')]"
+
+  - name: Symlink Microsoft.PowerShell_aliases.ps1
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc.FileSystem/Directory', 'Ensure PowerShell profile directory exists')]"
+    properties:
+      path: "[concat(parameters('profileDir'), '/Microsoft.PowerShell_aliases.ps1')]"
+      target: "[concat(parameters('repoRoot'), '/powershell/Microsoft.PowerShell_aliases.ps1')]"
+
+  - name: Symlink Microsoft.PowerShell_profile.ps1
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc.FileSystem/Directory', 'Ensure PowerShell profile directory exists')]"
+    properties:
+      path: "[concat(parameters('profileDir'), '/Microsoft.PowerShell_profile.ps1')]"
+      target: "[concat(parameters('repoRoot'), '/powershell/Microsoft.PowerShell_profile.ps1')]"
+
+  - name: Symlink Microsoft.PowerShell_prompt.ps1
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc.FileSystem/Directory', 'Ensure PowerShell profile directory exists')]"
+    properties:
+      path: "[concat(parameters('profileDir'), '/Microsoft.PowerShell_prompt.ps1')]"
+      target: "[concat(parameters('repoRoot'), '/powershell/Microsoft.PowerShell_prompt.ps1')]"
+
+  - name: Symlink Start-WtmuxPopup.ps1
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc.FileSystem/Directory', 'Ensure PowerShell profile directory exists')]"
+    properties:
+      path: "[concat(parameters('profileDir'), '/Start-WtmuxPopup.ps1')]"
+      target: "[concat(parameters('repoRoot'), '/powershell/Start-WtmuxPopup.ps1')]"
+
+  - name: Symlink Start-WtmuxProfile.ps1
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc.FileSystem/Directory', 'Ensure PowerShell profile directory exists')]"
+    properties:
+      path: "[concat(parameters('profileDir'), '/Start-WtmuxProfile.ps1')]"
+      target: "[concat(parameters('repoRoot'), '/powershell/Start-WtmuxProfile.ps1')]"
+
+  - name: Symlink Test-Interactive.ps1
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc.FileSystem/Directory', 'Ensure PowerShell profile directory exists')]"
+    properties:
+      path: "[concat(parameters('profileDir'), '/Test-Interactive.ps1')]"
+      target: "[concat(parameters('repoRoot'), '/powershell/Test-Interactive.ps1')]"
+
+  - name: Symlink Test-SshSession.ps1
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc.FileSystem/Directory', 'Ensure PowerShell profile directory exists')]"
+    properties:
+      path: "[concat(parameters('profileDir'), '/Test-SshSession.ps1')]"
+      target: "[concat(parameters('repoRoot'), '/powershell/Test-SshSession.ps1')]"
+
+  - name: Symlink wtmux-statusbar.ps1
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc.FileSystem/Directory', 'Ensure PowerShell profile directory exists')]"
+    properties:
+      path: "[concat(parameters('profileDir'), '/wtmux-statusbar.ps1')]"
+      target: "[concat(parameters('repoRoot'), '/powershell/wtmux-statusbar.ps1')]"
+
+  - name: Symlink git .gitconfig
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    properties:
+      path: "[concat(parameters('homeDir'), '/.gitconfig')]"
+      target: "[concat(parameters('repoRoot'), '/git/.gitconfig')]"
+
+  - name: Symlink git .gitattributes
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    properties:
+      path: "[concat(parameters('homeDir'), '/.gitattributes')]"
+      target: "[concat(parameters('repoRoot'), '/git/.gitattributes')]"

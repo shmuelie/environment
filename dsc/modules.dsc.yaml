@@ -8,21 +8,76 @@ parameters:
     defaultValue: PSGallery
     description: PSResourceGet repository name to save modules from.
 resources:
-  - name: Save Shmuelie PowerShell modules
-    type: Shmuelie.Dsc/SavePSResourceList
+  - name: Ensure module target directory exists
+    type: Shmuelie.Dsc.FileSystem/Directory
     properties:
-      Path: "[parameters('modulePath')]"
-      Repository: "[parameters('repository')]"
-      Names:
-        - Shmuelie.Utilities
-        - Shmuelie.DotNet
-        - Shmuelie.PackageManagement
-        - Shmuelie.Git
-        - Shmuelie.Copilot
-        - Shmuelie.DevTunnel
-        - Shmuelie.Node
-        - Shmuelie.Tui
-        - Shmuelie.VisualStudio
-        - Shmuelie.WinRT
-        - Shmuelie.Windows
-        - Shmuelie.Dsc
+      path: "[parameters('modulePath')]"
+      ensure: true
+
+  - name: Save Shmuelie PowerShell modules
+    type: Microsoft.DSC.Transitional/PowerShellScript
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc.FileSystem/Directory', 'Ensure module target directory exists')]"
+    properties:
+      input:
+        modulePath: "[parameters('modulePath')]"
+        repository: "[parameters('repository')]"
+        names:
+          - Shmuelie.Utilities
+          - Shmuelie.DotNet
+          - Shmuelie.PackageManagement
+          - Shmuelie.Git
+          - Shmuelie.Copilot
+          - Shmuelie.DevTunnel
+          - Shmuelie.Node
+          - Shmuelie.Tui
+          - Shmuelie.VisualStudio
+          - Shmuelie.WinRT
+          - Shmuelie.Windows
+          - Shmuelie.Dsc
+      getScript: |
+        param($cfg)
+        $present = @()
+        $missing = @()
+        foreach ($name in @($cfg.names)) {
+            $dir = Join-Path -Path $cfg.modulePath -ChildPath $name
+            if (Test-Path -LiteralPath $dir -PathType Container) {
+                $present += $name
+            } else {
+                $missing += $name
+            }
+        }
+        return @{
+            modulePath = $cfg.modulePath
+            repository = $cfg.repository
+            present = $present
+            missing = $missing
+        }
+      testScript: |
+        param($cfg)
+        if (-not (Test-Path -LiteralPath $cfg.modulePath -PathType Container)) {
+            return $false
+        }
+        foreach ($name in @($cfg.names)) {
+            $dir = Join-Path -Path $cfg.modulePath -ChildPath $name
+            if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
+                return $false
+            }
+        }
+        return $true
+      setScript: |
+        param($cfg)
+        $ErrorActionPreference = 'Stop'
+        if (-not (Test-Path -LiteralPath $cfg.modulePath -PathType Container)) {
+            New-Item -ItemType Directory -Path $cfg.modulePath -Force | Out-Null
+        }
+        $missing = @()
+        foreach ($name in @($cfg.names)) {
+            $dir = Join-Path -Path $cfg.modulePath -ChildPath $name
+            if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
+                $missing += $name
+            }
+        }
+        if ($missing.Count -gt 0) {
+            Save-PSResource -Name $missing -Path $cfg.modulePath -Repository $cfg.repository -TrustRepository
+        }

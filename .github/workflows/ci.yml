@@ -862,7 +862,7 @@ jobs:
           [ -L "$tmp/.config/htop/htoprc" ]
           [ -L "$tmp/.config/mc/ini" ]
 
-      - name: Validate dev-setup.json and --emit-dev-setup schema
+      - name: Validate deprecated dev-setup.json and --emit-dev-setup schema
         shell: bash
         run: |
           set -euo pipefail
@@ -898,72 +898,142 @@ jobs:
           validate_v1 < dev-setup.json
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
-          ./install.sh --emit-dev-setup --target "$tmp" bash git nano tmux gh htop mc | validate_v1
+          stderr_log="$tmp/deprecated.err"
+          ./install.sh --emit-dev-setup --target "$tmp" bash git nano tmux gh htop mc 2>"$stderr_log" | validate_v1
+          grep -qi 'deprecated' "$stderr_log"
 
-      - name: Validate DSC v3 YAML configs and parity with dev-setup.json
+      - name: Validate DSC v3 YAML configs and emitters
         shell: bash
         run: |
           python3 - <<'PY'
-          import json, subprocess, sys
+          import glob, os, re, subprocess, sys
           try:
               import yaml
           except ImportError:
               subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "pyyaml"])
               import yaml
 
-          with open("dev-setup.json", "r", encoding="utf-8") as f:
-              dev_setup = json.load(f)
-          with open("dsc/dev-setup.dsc.yaml", "r", encoding="utf-8") as f:
-              dsc_setup = yaml.safe_load(f)
-          with open("dsc/modules.dsc.yaml", "r", encoding="utf-8") as f:
-              dsc_modules = yaml.safe_load(f)
-
           expected_schema = "https://aka.ms/dsc/schemas/v3/bundled/config/document.json"
-          for name, doc in [("dsc/dev-setup.dsc.yaml", dsc_setup), ("dsc/modules.dsc.yaml", dsc_modules)]:
-              assert doc.get("$schema") == expected_schema, f"{name}: unexpected $schema"
-              assert isinstance(doc.get("resources"), list) and len(doc["resources"]) > 0, f"{name}: missing resources"
+          deprecated_types = {
+              "Shmuelie.Dsc/CopilotMarketplace",
+              "Shmuelie.Dsc/CopilotPlugin",
+              "Shmuelie.Dsc/UvToolList",
+              "Shmuelie.Dsc/SymbolicLinkList",
+              "Shmuelie.Dsc/SavePSResourceList",
+          }
+          allowed_props = {
+              "Shmuelie.Dsc.DevTools/CopilotMarketplace": {"name", "repository"},
+              "Shmuelie.Dsc.DevTools/CopilotPlugin": {"source", "name"},
+              "Shmuelie.Dsc.DevTools/UvTool": {"name"},
+              "Shmuelie.Dsc.DevTools/GitHubCliConfig": {"key", "value", "host", "_exist"},
+              "Shmuelie.Dsc.DevTools/GitHubCliAlias": {"name", "expansion", "shell", "_exist"},
+              "Shmuelie.Dsc.FileSystem/Directory": {"path", "ensure"},
+              "Shmuelie.Dsc.FileSystem/SymbolicLink": {"path", "target"},
+              "Microsoft.DSC/Include": {"configurationFile", "configurationContent", "parametersFile", "parametersContent"},
+              "Microsoft.DSC.Transitional/PowerShellScript": {"getScript", "testScript", "setScript", "input"},
+          }
 
-          # Verify 1:1 parity between dev-setup.json and dsc/dev-setup.dsc.yaml
-          json_markets = {(r["name"], r["repository"]) for r in dev_setup["resources"] if r["type"] == "copilotMarketplace"}
-          json_plugins = {r["source"] for r in dev_setup["resources"] if r["type"] == "copilotPlugin"}
-          json_uv = {r["name"] for r in dev_setup["resources"] if r["type"] == "uvTool"}
+          dsc_files = sorted(glob.glob("dsc/*.dsc.yaml"))
+          expected_files = {"dsc/dev-setup.dsc.yaml", "dsc/modules.dsc.yaml", "dsc/linux.dsc.yaml", "dsc/windows.dsc.yaml"}
+          assert expected_files.issubset(set(dsc_files)), f"Missing expected DSC files: {expected_files - set(dsc_files)}"
 
-          dsc_markets = {(r["properties"]["Name"], r["properties"]["Repository"]) for r in dsc_setup["resources"] if r["type"] == "Shmuelie.Dsc/CopilotMarketplace"}
-          dsc_plugins = {r["properties"]["Source"] for r in dsc_setup["resources"] if r["type"] == "Shmuelie.Dsc/CopilotPlugin"}
-          dsc_uv = {t for r in dsc_setup["resources"] if r["type"] == "Shmuelie.Dsc/UvToolList" for t in r["properties"]["Tools"]}
+          param_ref_re = re.compile(r"parameters\('([^']+)'\)")
 
-          assert json_markets == dsc_markets, f"Marketplace mismatch: {json_markets ^ dsc_markets}"
-          assert json_plugins == dsc_plugins, f"Plugin mismatch: {json_plugins ^ dsc_plugins}"
-          assert json_uv == dsc_uv, f"uvTool mismatch: {json_uv ^ dsc_uv}"
+          def walk_strings(obj):
+              if isinstance(obj, str):
+                  yield obj
+              elif isinstance(obj, list):
+                  for item in obj:
+                      yield from walk_strings(item)
+              elif isinstance(obj, dict):
+                  for v in obj.values():
+                      yield from walk_strings(v)
 
-          # Verify install.ps1 -EmitDscConfig emits valid DSC v3 YAML
+          for path in dsc_files:
+              raw = open(path, "r", encoding="utf-8").read()
+              assert "/home/" not in raw and "C:\\Users\\" not in raw and "C:/Users/" not in raw, f"{path}: hardcoded user path"
+              doc = yaml.safe_load(raw)
+              assert doc.get("$schema") == expected_schema, f"{path}: unexpected $schema"
+              resources = doc.get("resources")
+              assert isinstance(resources, list) and len(resources) > 0, f"{path}: missing resources"
+              declared_params = set((doc.get("parameters") or {}).keys())
+              seen_names = set()
+              for res in resources:
+                  rname = res.get("name")
+                  rtype = res.get("type")
+                  props = res.get("properties") or {}
+                  assert rname and rname not in seen_names, f"{path}: duplicate or missing resource name: {rname}"
+                  seen_names.add(rname)
+                  assert rtype not in deprecated_types, f"{path}: deprecated legacy resource type {rtype}"
+                  if rtype in allowed_props:
+                      extra = set(props.keys()) - allowed_props[rtype]
+                      assert not extra, f"{path} ({rname}): unexpected properties for {rtype}: {extra}"
+                  if rtype == "Microsoft.DSC/Include":
+                      cfg_file = props.get("configurationFile")
+                      assert cfg_file and ".." not in cfg_file.split("/"), f"{path}: invalid include path {cfg_file}"
+                      resolved = os.path.join(os.path.dirname(path), cfg_file)
+                      assert os.path.isfile(resolved), f"{path}: included file not found: {resolved}"
+                  if rtype == "Microsoft.DSC.Transitional/PowerShellScript":
+                      for key in ("getScript", "testScript", "setScript"):
+                          script = props.get(key)
+                          if script is not None:
+                              assert not script.lstrip().startswith("["), f"{path} ({rname}): {key} starts with '[' (DSC expression trap)"
+                  for s in walk_strings(res):
+                      for pname in param_ref_re.findall(s):
+                          assert pname in declared_params, f"{path} ({rname}): undeclared parameter '{pname}'"
+
+          # Verify install.ps1 -EmitDscConfig emits Shmuelie.Dsc.FileSystem/SymbolicLink resources
           emitted = subprocess.check_output(
               ["pwsh", "-NoProfile", "-File", "./install.ps1", "-EmitDscConfig", "-HomeDir", "/tmp/h", "-ProfileDir", "/tmp/p"],
               text=True,
           )
           emitted_doc = yaml.safe_load(emitted)
           assert emitted_doc.get("$schema") == expected_schema
-          res = emitted_doc["resources"][0]
-          assert res["type"] == "Shmuelie.Dsc/SymbolicLinkList"
-          assert len(res["properties"]["Links"]) == 12
+          assert len(emitted_doc["resources"]) == 12
+          for res in emitted_doc["resources"]:
+              assert res["type"] == "Shmuelie.Dsc.FileSystem/SymbolicLink"
+              assert set(res["properties"].keys()) == {"path", "target"}
 
           emitted_wtmux = subprocess.check_output(
               ["pwsh", "-NoProfile", "-File", "./install.ps1", "-EmitDscConfig", "-Packages", "wtmux", "-HomeDir", "/tmp/h", "-ProfileDir", "/tmp/p"],
               text=True,
           )
           wtmux_doc = yaml.safe_load(emitted_wtmux)
-          wtmux_links = wtmux_doc["resources"][0]["properties"]["Links"]
-          assert len(wtmux_links) == 1 and wtmux_links[0]["Path"].endswith(".wtmux.conf")
+          assert len(wtmux_doc["resources"]) == 1
+          assert wtmux_doc["resources"][0]["type"] == "Shmuelie.Dsc.FileSystem/SymbolicLink"
+          assert wtmux_doc["resources"][0]["properties"]["path"].endswith(".wtmux.conf")
 
           emitted_copilot = subprocess.check_output(
               ["pwsh", "-NoProfile", "-File", "./install.ps1", "-EmitDscConfig", "-Packages", "copilot", "-HomeDir", "/tmp/h", "-ProfileDir", "/tmp/p"],
               text=True,
           )
           copilot_doc = yaml.safe_load(emitted_copilot)
-          copilot_links = copilot_doc["resources"][0]["properties"]["Links"]
-          copilot_names = {p["Path"].replace("\\", "/").split("/")[-1] for p in copilot_links}
+          copilot_names = {r["properties"]["path"].replace("\\", "/").split("/")[-1] for r in copilot_doc["resources"]}
+          assert all(r["type"] == "Shmuelie.Dsc.FileSystem/SymbolicLink" for r in copilot_doc["resources"])
           assert copilot_names == {"statusline.cmd", "copilot-statusline.ps1", "copilot-statusline.GitStatusSummary.ps1"}, f"Unexpected copilot links: {copilot_names}"
-          print("DSC v3 YAML configs, dev-setup.json parity, and install.ps1 -EmitDscConfig OK")
+
+          # Verify install.sh --emit-dsc emits Shmuelie.Dsc.FileSystem/SymbolicLink resources
+          emitted_sh_default = subprocess.check_output(
+              ["./install.sh", "--emit-dsc", "--target", "/tmp/h"],
+              text=True,
+          )
+          sh_default_doc = yaml.safe_load(emitted_sh_default)
+          assert sh_default_doc.get("$schema") == expected_schema
+          assert len(sh_default_doc["resources"]) == 11
+          for res in sh_default_doc["resources"]:
+              assert res["type"] == "Shmuelie.Dsc.FileSystem/SymbolicLink"
+              assert set(res["properties"].keys()) == {"path", "target"}
+
+          emitted_sh_all = subprocess.check_output(
+              ["./install.sh", "--emit-dsc", "--target", "/tmp/h", "bash", "git", "nano", "tmux", "gh", "htop", "mc"],
+              text=True,
+          )
+          sh_all_doc = yaml.safe_load(emitted_sh_all)
+          assert len(sh_all_doc["resources"]) == 13
+          sh_paths = {r["properties"]["path"] for r in sh_all_doc["resources"]}
+          assert "/tmp/h/.config/htop/htoprc" in sh_paths and "/tmp/h/.config/mc/ini" in sh_paths
+
+          print("DSC v3 YAML configs and Linux/Windows emitters OK")
           PY
 
       - name: Validate tmux resurrect config and systemd units

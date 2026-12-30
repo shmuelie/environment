@@ -19,7 +19,7 @@ Unix packages follow a GNU Stow-compatible layout mirroring `$HOME`:
 | `powershell/` | `Microsoft.PowerShell_profile.ps1`, `Import-EnvironmentProfile.ps1`, `Microsoft.PowerShell_aliases.ps1`, `Microsoft.PowerShell_prompt.ps1`, `Microsoft.PowerShell_PSReadLineConfig.ps1`, `Test-Interactive.ps1`, `Test-SshSession.ps1`, `wtmux-statusbar.ps1`, `Start-WtmuxProfile.ps1`, `Start-WtmuxPopup.ps1` | `Split-Path $PROFILE -Parent` | PowerShell package |
 | `wtmux/` | `.wtmux.conf` | `$HOME` | Opt-in Windows [`wtmux`](https://github.com/shmuelie/windows-tmux) package (`./install.ps1 -Packages wtmux`) |
 | `copilot/` | `copilot-statusline.cmd`, `copilot-statusline.ps1`, `copilot-statusline.GitStatusSummary.ps1` | `$HOME/.copilot` | Opt-in Copilot CLI custom status line (`./install.ps1 -Packages copilot`) |
-| `dsc/` | `dev-setup.dsc.yaml`, `modules.dsc.yaml` | — | Portable `Shmuelie.Dsc` v3 configurations |
+| `dsc/` | `dev-setup.dsc.yaml`, `linux.dsc.yaml`, `windows.dsc.yaml`, `modules.dsc.yaml` | — | Portable user-scoped Microsoft DSC v3 configurations using native [`shmuelie/Shmuelie.Dsc`](https://github.com/shmuelie/Shmuelie.Dsc) tools |
 
 ## Prerequisites & Companion Repositories
 
@@ -54,22 +54,37 @@ stow -t ~ bash git nano tmux gh
 stow -t ~ htop mc
 ```
 
-### Declarative Tool & Plugin Setup (`dev-setup`)
+### Declarative User-Scoped Setup (Microsoft DSC v3)
 
-If [`shmuelie/bash-scripts`](https://github.com/shmuelie/bash-scripts) is installed, `dev-setup.json` declares standard Copilot marketplaces, Copilot plugins, and `uv` tools for `dev-setup`:
+DSC v3 (`dsc/`) is the primary cross-platform declarative format for both Linux and Windows, using the native NativeAOT tools from [`shmuelie/Shmuelie.Dsc`](https://github.com/shmuelie/Shmuelie.Dsc) (`shmuelie-dsc-fs` and `shmuelie-dsc-devtools`, distributed as standalone release archives with pre-exported `*.dsc.resource.json` manifests for `linux-x64`, `linux-arm64`, `win-x64`, `win-arm64`, and `osx-arm64`):
 
 ```bash
-# Check tool/plugin state
-dev-setup check dev-setup.json
+# Linux / WSL: test or apply user-scoped dotfiles, Copilot marketplaces/plugins, uv tools, and gh CLI prefs
+dsc config test --file ./dsc/linux.dsc.yaml \
+    --parameters "{\"parameters\":{\"repoRoot\":\"$(pwd)\",\"homeDir\":\"$HOME\"}}"
+dsc config set --file ./dsc/linux.dsc.yaml \
+    --parameters "{\"parameters\":{\"repoRoot\":\"$(pwd)\",\"homeDir\":\"$HOME\"}}"
 
-# Preview or apply tool/plugin setup
-dev-setup apply --dry-run dev-setup.json
-dev-setup apply dev-setup.json
-
-# Emit a combined manifest including resolved dotfile symlinks for $HOME
-./install.sh --emit-dev-setup > /tmp/dev-setup.resolved.json
-dev-setup check /tmp/dev-setup.resolved.json
+# Emit a standalone DSC v3 YAML manifest for custom Unix package selection
+./install.sh --emit-dsc bash git nano tmux gh htop mc > dotfiles.dsc.yaml
 ```
+
+```powershell
+# Windows: test or apply user-scoped dotfiles, Copilot marketplaces/plugins, uv tools, and gh CLI prefs
+$params = @{ parameters = @{ repoRoot = (Get-Location).Path; homeDir = $HOME; profileDir = (Split-Path $PROFILE -Parent) } } | ConvertTo-Json -Compress
+dsc config test --file ./dsc/windows.dsc.yaml --parameters $params
+dsc config set --file ./dsc/windows.dsc.yaml --parameters $params
+
+# Save the Shmuelie.* PowerShell modules into a directory on PSModulePath (Linux & Windows, PS 7+)
+$modParams = @{ parameters = @{ modulePath = 'C:\Tools\PowerShell\Modules' } } | ConvertTo-Json -Compress
+dsc config test --file ./dsc/modules.dsc.yaml --parameters $modParams
+dsc config set --file ./dsc/modules.dsc.yaml --parameters $modParams
+
+# Emit a standalone DSC v3 YAML manifest for custom Windows package selection
+./install.ps1 -Packages powershell,git,wtmux,copilot -EmitDscConfig > dotfiles.dsc.yaml
+```
+
+> **Note (`dev-setup.json` deprecation):** `dev-setup.json` and `./install.sh --emit-dev-setup` remain available for legacy [`shmuelie/bash-scripts`](https://github.com/shmuelie/bash-scripts) `dev-setup` workflows, but are deprecated in favor of `dsc/*.dsc.yaml` and `./install.sh --emit-dsc` and are no longer kept in 1:1 parity by CI.
 
 ### Windows / PowerShell
 
@@ -86,21 +101,8 @@ dev-setup check /tmp/dev-setup.resolved.json
 # Copy instead of symlinking (when Developer Mode / elevation is unavailable)
 ./install.ps1 -Copy -Backup
 
-# Emit a resolved DSC v3 SymbolicLinkList manifest for dotfile symlinks
+# Emit a resolved DSC v3 Shmuelie.Dsc.FileSystem/SymbolicLink manifest for dotfile symlinks
 ./install.ps1 -EmitDscConfig > dotfiles.dsc.yaml
-```
-
-### Declarative PowerShell / DSC v3 Setup (`Shmuelie.Dsc`) & Updates (`Shmuelie.PackageManagement`)
-
-With [`Shmuelie.Dsc`](https://github.com/shmuelie/powershell-modules) (`v0.5.2+`) and Microsoft DSC v3 installed:
-
-```powershell
-# Test or apply Copilot marketplaces, plugins, and uv tools (mirrors dev-setup.json)
-Test-DscConfig -File ./dsc/dev-setup.dsc.yaml
-Set-DscConfig -File ./dsc/dev-setup.dsc.yaml -WhatIf
-
-# Save the Shmuelie.* PowerShell modules into a directory on PSModulePath
-Set-DscConfig -File ./dsc/modules.dsc.yaml -Parameters @{ modulePath = 'C:\Tools\PowerShell\Modules' } -WhatIf
 ```
 
 For Windows/PowerShell package updates, use `Update-AllPackages` from `Shmuelie.PackageManagement` (covers `PSResourceGet`, `DotNet`, `Npm`, `Pip`, `Uv`, `VSCode`, `WinGet`, and `AppInstaller`):
