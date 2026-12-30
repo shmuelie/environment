@@ -12,6 +12,7 @@ Unix packages follow a GNU Stow-compatible layout mirroring `$HOME`:
 | `git/` | `.gitconfig`, `.gitattributes` | `$HOME` | Default package |
 | `nano/` | `.nanorc` | `$HOME` | Default Unix package |
 | `tmux/` | `.tmux.conf` | `$HOME` | Default Unix package |
+| `systemd/` | `tmux@.service`, `tmux-resurrect-shutdown@.service`, `tmux-graceful-stop` | `/etc/systemd/system`, `/usr/local/bin` | Portable Linux systemd templates for tmux session preservation across reboots |
 | `gh/` | `.config/gh/config.yml` | `$HOME` | Default Unix package (non-secret CLI prefs; never `hosts.yml`) |
 | `htop/` | `.config/htop/htoprc` | `$HOME` | Opt-in (`htop` rewrites `htoprc` on UI settings changes) |
 | `mc/` | `.config/mc/ini` | `$HOME` | Opt-in (`auto_save_setup=false`) |
@@ -25,7 +26,7 @@ Unix packages follow a GNU Stow-compatible layout mirroring `$HOME`:
 - **PowerShell modules** ([`shmuelie/powershell-modules`](https://github.com/shmuelie/powershell-modules)): `Shmuelie.Utilities`, `Shmuelie.DotNet`, `Shmuelie.PackageManagement`, `Shmuelie.Git`, `Shmuelie.Copilot`, `Shmuelie.DevTunnel`, `Shmuelie.Node`, `Shmuelie.Tui`, `Shmuelie.VisualStudio`, `Shmuelie.WinRT`, `Shmuelie.Windows`, and `Shmuelie.Dsc` (loaded automatically on PowerShell 7.4+ Core when installed; the profile falls back gracefully if absent).
 - **Bash tooling** ([`shmuelie/bash-scripts`](https://github.com/shmuelie/bash-scripts)): reusable Bash Git, Copilot, and developer helper scripts (discovered automatically by `bash/.bashrc` and `bash/upgrade.sh` under `$SOURCE_REPOS/shmuelie/bash-scripts/main`, falling back to `~/.local/share/bash-scripts`).
 - **Optional PowerShell modules**: `PSReadLine`, `CompletionPredictor`, and `posh-git` (fallback when `Shmuelie.Git` is not installed).
-- **tmux**: [TPM (`tmux-plugins/tpm`)](https://github.com/tmux-plugins/tpm) installed under `~/.tmux/plugins/tpm` (guarded in `tmux/.tmux.conf` if not yet installed); optional `tmux-tui` on `PATH` or `$HOME/go/bin/tmux-tui` for the `prefix + O` popup.
+- **tmux**: [TPM (`tmux-plugins/tpm`)](https://github.com/tmux-plugins/tpm) installed under `~/.tmux/plugins/tpm` (guarded in `tmux/.tmux.conf` if not yet installed; run `prefix + I` after installing TPM to fetch `tmux-prefix-highlight`, `tmux-resurrect`, and `tmux-continuum`); optional `tmux-tui` on `PATH` or `$HOME/go/bin/tmux-tui` for the `prefix + O` popup; optional `tmux-resurrect-copilot-save` / `tmux-restore-copilot` from `shmuelie/bash-scripts` for Copilot CLI session restore.
 - **nano**: `nano/.nanorc` includes syntax definitions from `~/.nano/*.nanorc`. Populate `~/.nano/` using [`scopatz/nanorc`](https://github.com/scopatz/nanorc) or by symlinking system definitions from `/usr/share/nano/*.nanorc`.
 
 ## Installation
@@ -134,6 +135,24 @@ Keep host-specific paths, credentials, and environment variables out of tracked 
 - **Bash**: `bash/.bash_exports` sources `~/.bash_exports.local` when present (for host-specific variables such as `DISPLAY`).
 - **PowerShell**: create untracked `Microsoft.PowerShell_paths.ps1` or `Microsoft.PowerShell_profile.local.ps1` beside `$PROFILE` (loaded automatically if present), set `$env:SOURCE_REPOS` for repository roots, and set `$env:VSDEV_VERSION=none` (or `skip`/`0`) to skip automatic Visual Studio initialization.
 - **Local files**: any `*.local` or `*.local.*` file is git-ignored and skipped by the install scripts.
+
+### tmux Session Preservation Across Reboots (`systemd/`)
+
+`tmux/.tmux.conf` configures `tmux-resurrect` (pane scrollback capture, `vim`/`nvim` session strategy, TUI restore allowlist, and a guarded `@resurrect-hook-post-save-layout` hook for `tmux-resurrect-copilot-save`) and `tmux-continuum` (`@continuum-restore 'on'`, `@continuum-save-interval '0'` for shutdown-only/manual saves via `prefix + Ctrl-s`).
+
+To preserve and restore tmux sessions automatically across Linux host reboots, install the portable systemd templates and graceful stop helper from `systemd/`:
+
+```bash
+sudo install -m 0755 systemd/tmux-graceful-stop /usr/local/bin/tmux-graceful-stop
+sudo install -m 0644 systemd/tmux@.service systemd/tmux-resurrect-shutdown@.service /etc/systemd/system/
+sudo systemctl daemon-reload
+
+# Enable automatic boot-time tmux server + pre-reboot save for the current user
+sudo systemctl enable --now "tmux@${USER}.service"
+
+# Also enable the shutdown fallback so ad-hoc tmux servers started outside tmux@.service are saved
+sudo systemctl enable --now "tmux-resurrect-shutdown@${USER}.service"
+```
 
 ## Linux Upgrade Script (`bash/upgrade.sh`)
 
