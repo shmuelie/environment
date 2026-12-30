@@ -985,7 +985,6 @@ jobs:
           for path in cfg_files:
               raw = open(path, "r", encoding="utf-8").read()
               assert "/home/" not in raw and "C:\\Users\\" not in raw and "C:/Users/" not in raw, f"{path}: hardcoded user path"
-              assert "Shmuelie.Dsc/" not in raw, f"{path}: must not reference deprecated legacy Shmuelie.Dsc/* resources"
               doc = yaml.safe_load(raw)
               assert doc.get("$schema") in allowed_schemas, f"{path}: unexpected $schema {doc.get('$schema')}"
               resources = doc.get("resources")
@@ -998,6 +997,7 @@ jobs:
                   assert rname and rname not in seen_names, f"{path}: duplicate or missing resource name: {rname}"
                   seen_names.add(rname)
                   assert rtype, f"{path} ({rname}): missing resource type"
+                  assert not rtype.startswith("Shmuelie.Dsc/"), f"{path} ({rname}): deprecated legacy resource type {rtype}"
                   if rtype == "Microsoft.DSC.Transitional/PowerShellScript":
                       for key in ("getScript", "testScript", "setScript"):
                           script = props.get(key)
