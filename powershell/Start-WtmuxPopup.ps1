@@ -66,7 +66,7 @@ if (-not $serverLive) {
 $targetDir = if (-not [string]::IsNullOrWhiteSpace($PaneDirectory)) {
     $PaneDirectory.Trim()
 } else {
-    $ExecutionContext.SessionState.Path.CurrentFileSystemPosition
+    $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath
 }
 
 if ([string]::IsNullOrWhiteSpace($targetDir) -or
@@ -76,9 +76,9 @@ if ([string]::IsNullOrWhiteSpace($targetDir) -or
     exit 1
 }
 
-$pwshCommand = Get-Command -Name 'pwsh.exe' -CommandType Application -ErrorAction Ignore
+$pwshCommand = Get-Command -Name 'pwsh.exe' -CommandType Application -ErrorAction Ignore | Select-Object -First 1
 if ($null -eq $pwshCommand) {
-    $pwshCommand = Get-Command -Name 'pwsh' -CommandType Application -ErrorAction Ignore
+    $pwshCommand = Get-Command -Name 'pwsh' -CommandType Application -ErrorAction Ignore | Select-Object -First 1
 }
 if ($null -eq $pwshCommand) {
     Show-PopupStartupFailure -Message 'Unable to locate pwsh executable on PATH.'

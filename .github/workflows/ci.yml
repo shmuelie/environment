@@ -583,6 +583,122 @@ jobs:
           EOF
           pwsh -NoProfile -File "$tmp/test-start-wtmux-profile.ps1" "$(pwd)/powershell" "$tmp"
 
+      - name: Unit-test Start-WtmuxPopup.ps1 (default cwd, -PaneDirectory, and guards)
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          if command -v cc >/dev/null 2>&1; then
+            printf 'int pause(void); int main(void) { return pause(); }\n' | cc -x c - -o "$tmp/wtmux"
+          else
+            printf '#!/bin/sh\nsleep 30\n' > "$tmp/wtmux"
+            chmod +x "$tmp/wtmux"
+          fi
+          "$tmp/wtmux" &
+          wtmux_pid=$!
+          trap 'kill "$wtmux_pid" 2>/dev/null || true; rm -rf "$tmp"' EXIT
+
+          fakebin="$tmp/fakebin"
+          workdir="$tmp/work-dir"
+          explicitdir="$tmp/explicit-dir"
+          mkdir -p "$fakebin" "$workdir" "$explicitdir"
+
+          popup_log="$tmp/popup-child.log"
+          cat > "$fakebin/pwsh" <<EOF
+          #!/bin/sh
+          printf '%s\n' "\$PWD" > "$popup_log"
+          printf '%s\n' "\${WTMUX_POPUP_CONTEXT:-}" >> "$popup_log"
+          printf '%s\n' "\$*" >> "$popup_log"
+          exit 0
+          EOF
+          chmod +x "$fakebin/pwsh"
+
+          cat > "$tmp/test-start-wtmux-popup.ps1" <<'EOF'
+          $ErrorActionPreference = 'Stop'
+          $popupScript = $args[0]
+          $fakeBin = $args[1]
+          $workDir = (Resolve-Path -LiteralPath $args[2]).ProviderPath
+          $explicitDir = (Resolve-Path -LiteralPath $args[3]).ProviderPath
+          $popupLog = $args[4]
+          $wtmuxPid = $args[5]
+
+          $origPath = $env:PATH
+          try {
+              # Call the script in this host so a new pwsh cannot prepend its own directory.
+              $env:PATH = "${fakeBin}$([System.IO.Path]::PathSeparator)${origPath}"
+              $env:POWERSHELL_NONINTERACTIVE = '1'
+              $env:WTMUX_POPUP_CONTEXT = $null
+
+              # 1. Default working directory when -PaneDirectory is omitted (matches .wtmux.conf --pane-directory)
+              $env:WTMUX = "/tmp/wtmux.sock,$wtmuxPid,0"
+              $env:WTMUX_PANE = '%7'
+              Push-Location -LiteralPath $workDir
+              try {
+                  $out = & $popupScript 2>&1
+                  if ($LASTEXITCODE -ne 0) {
+                      throw "Expected exit 0 without -PaneDirectory, got $LASTEXITCODE ($($out -join '; '))"
+                  }
+              } finally {
+                  Pop-Location
+              }
+              $logged = @(Get-Content -LiteralPath $popupLog -Encoding UTF8)
+              $loggedCwd = (Resolve-Path -LiteralPath $logged[0]).ProviderPath
+              if ($loggedCwd -ne $workDir -or
+                  $logged[1] -ne "/tmp/wtmux.sock,$wtmuxPid,0|%7" -or
+                  $logged[2] -ne '-NoLogo') {
+                  throw "Unexpected popup launch without -PaneDirectory: $($logged -join ' | ')"
+              }
+              if ($null -ne $env:WTMUX_POPUP_CONTEXT) {
+                  throw 'Parent WTMUX_POPUP_CONTEXT must remain unset'
+              }
+
+              # 2. Explicit -PaneDirectory overrides process working directory (2-part WTMUX format)
+              Remove-Item -LiteralPath $popupLog -Force
+              $env:WTMUX = "$wtmuxPid,0"
+              $env:WTMUX_PANE = '%9'
+              Push-Location -LiteralPath $workDir
+              try {
+                  $out = & $popupScript -PaneDirectory "  $explicitDir  " 2>&1
+                  if ($LASTEXITCODE -ne 0) {
+                      throw "Expected exit 0 with -PaneDirectory, got $LASTEXITCODE ($($out -join '; '))"
+                  }
+              } finally {
+                  Pop-Location
+              }
+              $loggedExplicit = @(Get-Content -LiteralPath $popupLog -Encoding UTF8)
+              $loggedExplicitCwd = (Resolve-Path -LiteralPath $loggedExplicit[0]).ProviderPath
+              if ($loggedExplicitCwd -ne $explicitDir -or
+                  $loggedExplicit[1] -ne "$wtmuxPid,0|%9" -or
+                  $loggedExplicit[2] -ne '-NoLogo') {
+                  throw "Unexpected popup launch with -PaneDirectory: $($loggedExplicit -join ' | ')"
+              }
+
+              # 3. Missing WTMUX fails fast without launching child pwsh
+              Remove-Item -LiteralPath $popupLog -Force
+              $env:WTMUX = $null
+              $errMissing = & {
+                  $ErrorActionPreference = 'Continue'
+                  (& $popupScript 2>&1) -join "`n"
+              }
+              if ($LASTEXITCODE -eq 0 -or ($errMissing -notmatch 'requires inherited WTMUX')) {
+                  throw "Expected missing WTMUX error, got exit $LASTEXITCODE ($errMissing)"
+              }
+              if (Test-Path -LiteralPath $popupLog) {
+                  throw 'Missing WTMUX must not launch child shell'
+              }
+          } finally {
+              $env:PATH = $origPath
+              $env:WTMUX = $null
+              $env:WTMUX_PANE = $null
+              $env:WTMUX_POPUP_CONTEXT = $null
+              $env:POWERSHELL_NONINTERACTIVE = $null
+          }
+
+          Write-Host 'Start-WtmuxPopup unit tests OK'
+          EOF
+          pwsh -NoProfile -NonInteractive -File "$tmp/test-start-wtmux-popup.ps1" "$(pwd)/powershell/Start-WtmuxPopup.ps1" "$fakebin" "$workdir" "$explicitdir" "$popup_log" "$wtmux_pid"
+
       - name: Unit-test Write-EnvironmentPrompt (inline, SSH, wtmux, popup, resolvers)
         shell: bash
         run: |
