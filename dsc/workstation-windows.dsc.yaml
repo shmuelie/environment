@@ -1,0 +1,131 @@
+# OS-level Windows workstation Microsoft DSC v3 configuration.
+#
+# Privilege boundary:
+#   - Resources annotated with `metadata.winget.securityContext: elevated` (such as
+#     Microsoft.Windows.Developer/DeveloperMode) require an elevated Administrator shell.
+#   - User-scoped dotfiles, Copilot marketplaces/plugins, uv tools, and gh CLI prefs are
+#     composed from ./windows.dsc.yaml via Microsoft.DSC/Include without duplication.
+#
+# Prerequisites:
+#   - Microsoft DSC v3 CLI (`dsc`) and WinGet (`winget`)
+#   - Native shmuelie/Shmuelie.Dsc tools on PATH:
+#       shmuelie-dsc-fs, shmuelie-dsc-devtools, shmuelie-dsc-store
+#     (https://github.com/shmuelie/Shmuelie.Dsc/releases — win-x64 / win-arm64 archives)
+#
+# Test without modifying the machine:
+#   $p = @{ parameters = @{ repoRoot = (Get-Location).Path; homeDir = $HOME; profileDir = (Split-Path $PROFILE -Parent) } } | ConvertTo-Json -Compress
+#   dsc config test --file ./dsc/workstation-windows.dsc.yaml --parameters $p
+#
+# Apply from an elevated Administrator prompt:
+#   dsc config set --file ./dsc/workstation-windows.dsc.yaml --parameters $p
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+parameters:
+  repoRoot:
+    type: string
+    description: Absolute path to the local shmuelie/environment repository checkout.
+  homeDir:
+    type: string
+    description: Target user home directory (for example, $HOME).
+  profileDir:
+    type: string
+    description: Target PowerShell profile directory (for example, Split-Path $PROFILE -Parent).
+resources:
+  - name: Enable Windows Developer Mode
+    type: Microsoft.Windows.Developer/DeveloperMode
+    metadata:
+      description: Enable Windows Developer Mode so unprivileged dotfile symbolic links succeed
+      winget:
+        securityContext: elevated
+    properties:
+      Ensure: Present
+
+  - name: Enable Windows dark mode
+    type: Microsoft.Windows.Developer/EnableDarkMode
+    metadata:
+      description: Configure Windows system and app dark mode preference
+    properties:
+      Ensure: Present
+      RestartExplorer: false
+
+  - name: Show seconds in Windows taskbar clock
+    type: Microsoft.Windows.Developer/ShowSecondsInClock
+    metadata:
+      description: Display seconds in the Windows taskbar clock
+    properties:
+      Ensure: Present
+
+  - name: Configure Windows Explorer visibility
+    type: Microsoft.Windows.Developer/WindowsExplorer
+    metadata:
+      description: Show file extensions and hidden files in Windows Explorer
+    properties:
+      FileExtensions: Show
+      HiddenFiles: Show
+      RestartExplorer: false
+
+  - name: Install Git
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Install Git for Windows
+    properties:
+      id: Git.Git
+      source: winget
+
+  - name: Install GitHub CLI
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Install GitHub CLI (gh)
+    properties:
+      id: GitHub.cli
+      source: winget
+
+  - name: Install PowerShell 7
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Install PowerShell 7 (pwsh)
+    properties:
+      id: Microsoft.PowerShell
+      source: winget
+
+  - name: Install Windows Terminal
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Install Windows Terminal
+    properties:
+      id: Microsoft.WindowsTerminal
+      source: winget
+
+  - name: Install uv
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Install uv Python package and tool manager
+    properties:
+      id: astral-sh.uv
+      source: winget
+
+  - name: Install Microsoft DSC v3
+    type: Microsoft.WinGet/Package
+    metadata:
+      description: Install Microsoft DSC v3 CLI
+    properties:
+      id: Microsoft.DSC
+      source: winget
+
+  - name: Check Microsoft Store app updates
+    type: Shmuelie.Dsc.Store/AppUpdates
+    metadata:
+      description: Verify Microsoft Store apps are up to date
+    properties:
+      apply: true
+
+  - name: Include user-scoped Windows environment configuration
+    type: Microsoft.DSC/Include
+    dependsOn:
+      - "[resourceId('Microsoft.Windows.Developer/DeveloperMode', 'Enable Windows Developer Mode')]"
+      - "[resourceId('Microsoft.WinGet/Package', 'Install GitHub CLI')]"
+      - "[resourceId('Microsoft.WinGet/Package', 'Install uv')]"
+    metadata:
+      description: Compose user-scoped dotfiles, Copilot marketplaces/plugins, uv tools, and gh CLI prefs from dsc/windows.dsc.yaml
+    properties:
+      configurationFile: windows.dsc.yaml
+      parametersContent: "[concat('parameters:\n  repoRoot: ''', parameters('repoRoot'), '''\n  homeDir: ''', parameters('homeDir'), '''\n  profileDir: ''', parameters('profileDir'), '''\n')]"

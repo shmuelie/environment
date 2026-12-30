@@ -929,15 +929,31 @@ jobs:
               "Shmuelie.Dsc.DevTools/GitHubCliAlias": {"name", "expansion", "shell", "_exist"},
               "Shmuelie.Dsc.FileSystem/Directory": {"path", "ensure"},
               "Shmuelie.Dsc.FileSystem/SymbolicLink": {"path", "target"},
+              "Shmuelie.Dsc.Store/App": {"product", "packageId", "ensureLatest"},
+              "Shmuelie.Dsc.Store/AppUpdates": {"filter", "apply"},
+              "Microsoft.WinGet/Package": {"id", "source", "version", "useLatest", "installMode", "matchOption", "acceptAgreements", "_exist"},
+              "Microsoft.Windows.Developer/DeveloperMode": {"Ensure"},
+              "Microsoft.Windows.Developer/EnableDarkMode": {"Ensure", "RestartExplorer"},
+              "Microsoft.Windows.Developer/ShowSecondsInClock": {"Ensure"},
+              "Microsoft.Windows.Developer/WindowsExplorer": {"FileExtensions", "HiddenFiles", "ItemCheckBoxes", "RestartExplorer"},
+              "DSC.PackageManagement/Apt": {"packageName", "_exist", "version"},
               "Microsoft.DSC/Include": {"configurationFile", "configurationContent", "parametersFile", "parametersContent"},
               "Microsoft.DSC.Transitional/PowerShellScript": {"getScript", "testScript", "setScript", "input"},
           }
 
           dsc_files = sorted(glob.glob("dsc/*.dsc.yaml"))
-          expected_files = {"dsc/dev-setup.dsc.yaml", "dsc/modules.dsc.yaml", "dsc/linux.dsc.yaml", "dsc/windows.dsc.yaml"}
+          expected_files = {
+              "dsc/dev-setup.dsc.yaml",
+              "dsc/modules.dsc.yaml",
+              "dsc/linux.dsc.yaml",
+              "dsc/windows.dsc.yaml",
+              "dsc/workstation-linux.dsc.yaml",
+              "dsc/workstation-windows.dsc.yaml",
+          }
           assert expected_files.issubset(set(dsc_files)), f"Missing expected DSC files: {expected_files - set(dsc_files)}"
 
           param_ref_re = re.compile(r"parameters\('([^']+)'\)")
+          resource_id_re = re.compile(r"resourceId\('([^']+)',\s*'([^']+)'\)")
 
           def walk_strings(obj):
               if isinstance(obj, str):
@@ -957,6 +973,7 @@ jobs:
               resources = doc.get("resources")
               assert isinstance(resources, list) and len(resources) > 0, f"{path}: missing resources"
               declared_params = set((doc.get("parameters") or {}).keys())
+              declared_resources = {(r.get("type"), r.get("name")) for r in resources}
               seen_names = set()
               for res in resources:
                   rname = res.get("name")
@@ -965,6 +982,9 @@ jobs:
                   assert rname and rname not in seen_names, f"{path}: duplicate or missing resource name: {rname}"
                   seen_names.add(rname)
                   assert rtype not in deprecated_types, f"{path}: deprecated legacy resource type {rtype}"
+                  for dep in (res.get("dependsOn") or []):
+                      for dep_type, dep_name in resource_id_re.findall(dep):
+                          assert (dep_type, dep_name) in declared_resources, f"{path} ({rname}): unresolved dependsOn ({dep_type}, {dep_name})"
                   if rtype in allowed_props:
                       extra = set(props.keys()) - allowed_props[rtype]
                       assert not extra, f"{path} ({rname}): unexpected properties for {rtype}: {extra}"

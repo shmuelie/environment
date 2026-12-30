@@ -19,7 +19,7 @@ Unix packages follow a GNU Stow-compatible layout mirroring `$HOME`:
 | `powershell/` | `Microsoft.PowerShell_profile.ps1`, `Import-EnvironmentProfile.ps1`, `Microsoft.PowerShell_aliases.ps1`, `Microsoft.PowerShell_prompt.ps1`, `Microsoft.PowerShell_PSReadLineConfig.ps1`, `Test-Interactive.ps1`, `Test-SshSession.ps1`, `wtmux-statusbar.ps1`, `Start-WtmuxProfile.ps1`, `Start-WtmuxPopup.ps1` | `Split-Path $PROFILE -Parent` | PowerShell package |
 | `wtmux/` | `.wtmux.conf` | `$HOME` | Opt-in Windows [`wtmux`](https://github.com/shmuelie/windows-tmux) package (`./install.ps1 -Packages wtmux`) |
 | `copilot/` | `copilot-statusline.cmd`, `copilot-statusline.ps1`, `copilot-statusline.GitStatusSummary.ps1` | `$HOME/.copilot` | Opt-in Copilot CLI custom status line (`./install.ps1 -Packages copilot`) |
-| `dsc/` | `dev-setup.dsc.yaml`, `linux.dsc.yaml`, `windows.dsc.yaml`, `modules.dsc.yaml` | — | Portable user-scoped Microsoft DSC v3 configurations using native [`shmuelie/Shmuelie.Dsc`](https://github.com/shmuelie/Shmuelie.Dsc) tools |
+| `dsc/` | `dev-setup.dsc.yaml`, `linux.dsc.yaml`, `windows.dsc.yaml`, `modules.dsc.yaml`, `workstation-linux.dsc.yaml`, `workstation-windows.dsc.yaml` | — | Portable user-scoped and OS-level workstation Microsoft DSC v3 configurations using native [`shmuelie/Shmuelie.Dsc`](https://github.com/shmuelie/Shmuelie.Dsc) tools |
 
 ## Prerequisites & Companion Repositories
 
@@ -85,6 +85,29 @@ dsc config set --file ./dsc/modules.dsc.yaml --parameters $modParams
 ```
 
 > **Note (`dev-setup.json` deprecation):** `dev-setup.json` and `./install.sh --emit-dev-setup` remain available for legacy [`shmuelie/bash-scripts`](https://github.com/shmuelie/bash-scripts) `dev-setup` workflows, but are deprecated in favor of `dsc/*.dsc.yaml` and `./install.sh --emit-dsc` and are no longer kept in 1:1 parity by CI.
+
+### OS-Level Workstation DSC v3 Setup (`dsc/workstation-*.dsc.yaml`)
+
+For full workstation bootstrap (system packages and OS developer settings), `dsc/workstation-windows.dsc.yaml` and `dsc/workstation-linux.dsc.yaml` layer elevated OS-level resources on top of the non-elevated user configs via `Microsoft.DSC/Include` without duplicating user-scoped declarations:
+
+- **Windows (`dsc/workstation-windows.dsc.yaml`)**: configures `Microsoft.Windows.Developer/{DeveloperMode,EnableDarkMode,ShowSecondsInClock,WindowsExplorer}`, installs core CLI tools via `Microsoft.WinGet/Package` (`Git.Git`, `GitHub.cli`, `Microsoft.PowerShell`, `Microsoft.WindowsTerminal`, `astral-sh.uv`, `Microsoft.DSC`), checks Store updates via `Shmuelie.Dsc.Store/AppUpdates`, and includes `dsc/windows.dsc.yaml`. Resources requiring elevation (such as `DeveloperMode`) are explicitly annotated with `metadata.winget.securityContext: elevated`; run from an elevated Administrator prompt:
+
+```powershell
+$params = @{ parameters = @{ repoRoot = (Get-Location).Path; homeDir = $HOME; profileDir = (Split-Path $PROFILE -Parent) } } | ConvertTo-Json -Compress
+dsc config test --file ./dsc/workstation-windows.dsc.yaml --parameters $params
+dsc config set --file ./dsc/workstation-windows.dsc.yaml --parameters $params
+```
+
+- **Debian / Ubuntu Linux (`dsc/workstation-linux.dsc.yaml`)**: installs core Unix and source-build packages (`bash`, `git`, `gh`, `tmux`, `nano`, `jq`, `curl`, `stow`, `shellcheck`, `htop`, `mc`, `powershell`, `build-essential`, `pkg-config`, `libevent-dev`, `libncurses-dev`, `bison`, `autoconf`, `automake`) via built-in `DSC.PackageManagement/Apt` (marked `metadata.privilege: elevated`), ensures `uv`, and includes `dsc/linux.dsc.yaml`. Before running on a fresh Linux host, install Microsoft `dsc` v3 and extract the matching `shmuelie-dsc-fs-linux-{x64,arm64}.tar.gz` and `shmuelie-dsc-devtools-linux-{x64,arm64}.tar.gz` release archives from [`shmuelie/Shmuelie.Dsc`](https://github.com/shmuelie/Shmuelie.Dsc/releases) (verifying against `SHA256SUMS.txt`) onto `PATH`:
+
+```bash
+dsc config test --file ./dsc/workstation-linux.dsc.yaml \
+    --parameters "{\"parameters\":{\"repoRoot\":\"$(pwd)\",\"homeDir\":\"$HOME\"}}"
+sudo -E dsc config set --file ./dsc/workstation-linux.dsc.yaml \
+    --parameters "{\"parameters\":{\"repoRoot\":\"$(pwd)\",\"homeDir\":\"$HOME\"}}"
+```
+
+For machine-specific packages or private host settings, create an untracked `*.local.dsc.yaml` configuration outside this repository that includes `dsc/workstation-windows.dsc.yaml` or `dsc/workstation-linux.dsc.yaml` via `Microsoft.DSC/Include`.
 
 ### Windows / PowerShell
 
