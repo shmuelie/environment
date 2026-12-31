@@ -5,8 +5,9 @@
     Validates inherited WTMUX / WTMUX_PANE environment variables, confirms the
     wtmux server process is live, verifies the popup working directory, and
     launches a profile-enabled child pwsh.exe with child-only WTMUX_POPUP_CONTEXT.
+    Supports -WhatIf via SupportsShouldProcess.
 #>
-[CmdletBinding()]
+[CmdletBinding(SupportsShouldProcess)]
 param(
     [string]$PaneDirectory
 )
@@ -14,6 +15,28 @@ param(
 $testInteractivePath = Join-Path -Path $PSScriptRoot -ChildPath 'Test-Interactive.ps1'
 if (Test-Path -LiteralPath $testInteractivePath) {
     . $testInteractivePath
+}
+
+function Test-UnsafePopupPath {
+    [OutputType([bool])]
+    param([string]$Value)
+
+    if ([string]::IsNullOrEmpty($Value)) {
+        return $false
+    }
+
+    if ($Value.IndexOf('"') -ge 0) {
+        return $true
+    }
+
+    foreach ($ch in $Value.ToCharArray()) {
+        $code = [int][char]$ch
+        if (($code -ge 0x00 -and $code -le 0x1F) -or ($code -ge 0x7F -and $code -le 0x9F)) {
+            return $true
+        }
+    }
+
+    return $false
 }
 
 function Show-PopupStartupFailure {
@@ -43,6 +66,11 @@ if ([string]::IsNullOrWhiteSpace($wtmux) -or [string]::IsNullOrWhiteSpace($wtmux
     exit 1
 }
 
+if ($wtmuxPane -cnotmatch '^%[1-9]\d*$') {
+    Show-PopupStartupFailure -Message "Invalid WTMUX_PANE value: '$wtmuxPane'. Expected format '%<positive-integer>'."
+    exit 1
+}
+
 # Validate live wtmux server process from WTMUX (<socket>,<pid>,<session> or <pid>,<session>)
 $wtmuxParts = $wtmux.Split(',')
 $serverPidText = if ($wtmuxParts.Length -ge 3) { $wtmuxParts[1].Trim() } elseif ($wtmuxParts.Length -eq 2) { $wtmuxParts[0].Trim() } else { '' }
@@ -63,10 +91,20 @@ if (-not $serverLive) {
     exit 1
 }
 
+if ($PSBoundParameters.ContainsKey('PaneDirectory') -and (Test-UnsafePopupPath -Value $PaneDirectory)) {
+    Show-PopupStartupFailure -Message 'Invalid popup directory: control characters and double quotes are not allowed.'
+    exit 1
+}
+
 $targetDir = if (-not [string]::IsNullOrWhiteSpace($PaneDirectory)) {
     $PaneDirectory.Trim()
 } else {
     $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath
+}
+
+if (Test-UnsafePopupPath -Value $targetDir) {
+    Show-PopupStartupFailure -Message 'Invalid popup directory: control characters and double quotes are not allowed.'
+    exit 1
 }
 
 if ([string]::IsNullOrWhiteSpace($targetDir) -or
@@ -83,6 +121,10 @@ if ($null -eq $pwshCommand) {
 if ($null -eq $pwshCommand) {
     Show-PopupStartupFailure -Message 'Unable to locate pwsh executable on PATH.'
     exit 1
+}
+
+if (-not $PSCmdlet.ShouldProcess($targetDir, "Launch wtmux popup shell ($($pwshCommand.Source) -NoLogo)")) {
+    exit 0
 }
 
 $popupContext = "$wtmux|$wtmuxPane"
