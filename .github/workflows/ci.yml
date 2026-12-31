@@ -188,6 +188,61 @@ jobs:
           EOF
           script -qec "pwsh -NoProfile -File '$tmp/overlay.ps1' '$(pwd)/powershell' '$tmp'" /dev/null
 
+          # Verify optional minimum Shmuelie.* module version constraints and warnings
+          cat > "$tmp/minver.ps1" <<'EOF'
+          $ErrorActionPreference = 'Stop'
+          $realDir = (Resolve-Path -LiteralPath $args[0]).Path
+          $tmpDir = $args[1]
+          $modRoot = Join-Path -Path $tmpDir -ChildPath 'fake-modules'
+          $utilDir = Join-Path -Path $modRoot -ChildPath 'Shmuelie.Utilities' | Join-Path -ChildPath '0.5.0'
+          $gitDir = Join-Path -Path $modRoot -ChildPath 'Shmuelie.Git' | Join-Path -ChildPath '0.2.0'
+          New-Item -ItemType Directory -Path $utilDir, $gitDir -Force | Out-Null
+
+          [System.IO.File]::WriteAllText((Join-Path -Path $utilDir -ChildPath 'Shmuelie.Utilities.psm1'), "function Get-FakeUtil { 'ok-0.5.0' }`n", [System.Text.UTF8Encoding]::new($false))
+          [System.IO.File]::WriteAllText((Join-Path -Path $utilDir -ChildPath 'Shmuelie.Utilities.psd1'), "@{ RootModule = 'Shmuelie.Utilities.psm1'; ModuleVersion = '0.5.0'; FunctionsToExport = @('Get-FakeUtil') }`n", [System.Text.UTF8Encoding]::new($false))
+          [System.IO.File]::WriteAllText((Join-Path -Path $gitDir -ChildPath 'Shmuelie.Git.psm1'), "function Get-FakeGit { 'old-0.2.0' }`n", [System.Text.UTF8Encoding]::new($false))
+          [System.IO.File]::WriteAllText((Join-Path -Path $gitDir -ChildPath 'Shmuelie.Git.psd1'), "@{ RootModule = 'Shmuelie.Git.psm1'; ModuleVersion = '0.2.0'; FunctionsToExport = @('Get-FakeGit') }`n", [System.Text.UTF8Encoding]::new($false))
+
+          $origModPath = $env:PSModulePath
+          try {
+              $env:PSModulePath = "${modRoot}$([System.IO.Path]::PathSeparator)${origModPath}"
+              $warnings = @()
+              $EnvironmentMinimumModuleVersions = @{
+                  'Shmuelie.Utilities' = '0.5.0'
+                  'Shmuelie.Git'       = [version]'0.7.0'
+                  'Shmuelie.Copilot'   = '1.0.0'
+              }
+              $EnvironmentModuleRemediationHint = 'Run Update-ShmueliePackage to update {0} to >= {1}.'
+              . (Join-Path -Path $realDir -ChildPath 'Import-EnvironmentProfile.ps1') 3>&1 | ForEach-Object {
+                  if ($_ -is [System.Management.Automation.WarningRecord]) {
+                      $warnings += $_.Message
+                  }
+              }
+
+              $loadedUtil = Get-Module -Name 'Shmuelie.Utilities'
+              if ($null -eq $loadedUtil -or $loadedUtil.Version -lt [version]'0.5.0') {
+                  throw 'Expected satisfied Shmuelie.Utilities >= 0.5.0 to be imported'
+              }
+              if ($null -ne (Get-Module -Name 'Shmuelie.Git')) {
+                  throw 'Outdated Shmuelie.Git (0.2.0 < 0.7.0) must not be imported'
+              }
+              $joinedWarn = $warnings -join "`n"
+              if ($joinedWarn -notmatch "Shmuelie\.Git.*0\.7\.0.*0\.2\.0.*Update-ShmueliePackage") {
+                  throw "Expected outdated module warning with remediation hint, got: '$joinedWarn'"
+              }
+              if ($joinedWarn -notmatch "Shmuelie\.Copilot.*1\.0\.0.*not installed.*Update-ShmueliePackage") {
+                  throw "Expected missing module warning with remediation hint, got: '$joinedWarn'"
+              }
+              if ($joinedWarn -match 'Shmuelie\.Utilities') {
+                  throw "Satisfied Shmuelie.Utilities must not emit a warning: '$joinedWarn'"
+              }
+          } finally {
+              $env:PSModulePath = $origModPath
+          }
+          Write-Host 'Import-EnvironmentProfile minimum-version test OK'
+          EOF
+          pwsh -NoProfile -File "$tmp/minver.ps1" "$(pwd)/powershell" "$tmp"
+
       - name: Unit-test Test-SshSession.ps1 and Test-Interactive.ps1
         shell: bash
         run: |

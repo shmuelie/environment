@@ -1,3 +1,9 @@
+[CmdletBinding()]
+param(
+    [hashtable]$MinimumModuleVersions,
+    [string]$ModuleRemediationHint
+)
+
 # Resolve environment script directory (following directory symlinks) and user profile directory
 $existingEnvRoot = Get-Variable -Name 'PSEnvironmentRoot' -Scope Global -ErrorAction Ignore
 if ($null -eq $existingEnvRoot) {
@@ -47,6 +53,48 @@ if ($sshSessionDetected -and ($null -ne (Get-Command -Name Clear-StaleSshWtmuxEn
 # Import installed Shmuelie.* modules on PowerShell 7.4+ Core in canonical order
 # (Shmuelie.DotNet immediately follows Shmuelie.Utilities so canonical .NET tool commands win)
 if (($PSVersionTable.PSEdition -eq 'Core') -and ($PSVersionTable.PSVersion -ge [version]'7.4')) {
+    $rawMinVersions = if ($PSBoundParameters.ContainsKey('MinimumModuleVersions')) {
+        $MinimumModuleVersions
+    } else {
+        $minVerVar = Get-Variable -Name 'EnvironmentMinimumModuleVersions' -ErrorAction Ignore
+        if ($null -ne $minVerVar) { $minVerVar.Value } else { $null }
+    }
+
+    $effectiveRemediationHint = if ($PSBoundParameters.ContainsKey('ModuleRemediationHint') -and (-not [string]::IsNullOrWhiteSpace($ModuleRemediationHint))) {
+        $ModuleRemediationHint.Trim()
+    } else {
+        $hintVar = Get-Variable -Name 'EnvironmentModuleRemediationHint' -ErrorAction Ignore
+        if ($null -ne $hintVar -and ($hintVar.Value -is [string]) -and (-not [string]::IsNullOrWhiteSpace($hintVar.Value))) {
+            $hintVar.Value.Trim()
+        } else {
+            $null
+        }
+    }
+
+    $minVersionMap = [System.Collections.Hashtable]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $extraModuleNames = New-Object 'System.Collections.Generic.List[string]'
+    if ($rawMinVersions -is [System.Collections.IDictionary]) {
+        foreach ($entry in $rawMinVersions.GetEnumerator()) {
+            $keyName = "$($entry.Key)".Trim()
+            if ([string]::IsNullOrWhiteSpace($keyName) -or $null -eq $entry.Value) {
+                continue
+            }
+            $parsedVersion = $null
+            if ($entry.Value -is [version]) {
+                $parsedVersion = $entry.Value
+            } else {
+                $tmpVer = $null
+                if ([version]::TryParse("$($entry.Value)".Trim(), [ref]$tmpVer)) {
+                    $parsedVersion = $tmpVer
+                } else {
+                    Write-Warning "Ignoring invalid minimum version '$($entry.Value)' for module '$keyName'."
+                    continue
+                }
+            }
+            $minVersionMap[$keyName] = $parsedVersion
+        }
+    }
+
     $shmuelieModules = @(
         'Shmuelie.Utilities',
         'Shmuelie.DotNet',
@@ -61,8 +109,47 @@ if (($PSVersionTable.PSEdition -eq 'Core') -and ($PSVersionTable.PSVersion -ge [
         'Shmuelie.Windows',
         'Shmuelie.Dsc'
     )
-    foreach ($moduleName in $shmuelieModules) {
-        if ($null -eq (Get-Module -Name $moduleName) -and $null -ne (Get-Module -ListAvailable -Name $moduleName)) {
+    $canonicalSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($name in $shmuelieModules) {
+        [void]$canonicalSet.Add($name)
+    }
+    foreach ($constrainedName in $minVersionMap.Keys) {
+        if (-not $canonicalSet.Contains($constrainedName)) {
+            $extraModuleNames.Add($constrainedName)
+        }
+    }
+
+    $modulesToLoad = @($shmuelieModules) + @($extraModuleNames)
+    foreach ($moduleName in $modulesToLoad) {
+        if ($minVersionMap.ContainsKey($moduleName)) {
+            $requiredMin = $minVersionMap[$moduleName]
+            $loadedModules = @(Get-Module -Name $moduleName)
+            $loadedSatisfies = @($loadedModules | Where-Object { $_.Version -ge $requiredMin }).Count -gt 0
+            if ($loadedSatisfies) {
+                continue
+            }
+
+            $availableModules = @(Get-Module -ListAvailable -Name $moduleName)
+            $compatibleAvailable = @($availableModules | Where-Object { $_.Version -ge $requiredMin })
+            $remediation = if ($null -ne $effectiveRemediationHint) {
+                $effectiveRemediationHint.Replace('{0}', $moduleName).Replace('{1}', $requiredMin.ToString())
+            } else {
+                "Install or update it with: Install-PSResource -Name $moduleName"
+            }
+
+            if ($compatibleAvailable.Count -gt 0) {
+                Import-Module -Name $moduleName -MinimumVersion $requiredMin -ErrorAction Ignore
+                $postLoaded = @(Get-Module -Name $moduleName | Where-Object { $_.Version -ge $requiredMin })
+                if ($postLoaded.Count -eq 0) {
+                    Write-Warning "Failed to import module '$moduleName' (>= $requiredMin). $remediation"
+                }
+            } elseif ($availableModules.Count -gt 0) {
+                $highestInstalled = ($availableModules | Sort-Object -Property Version -Descending | Select-Object -First 1).Version
+                Write-Warning "Module '$moduleName' requires version $requiredMin or newer (found $highestInstalled). $remediation"
+            } else {
+                Write-Warning "Module '$moduleName' (>= $requiredMin) is not installed. $remediation"
+            }
+        } elseif ($null -eq (Get-Module -Name $moduleName) -and $null -ne (Get-Module -ListAvailable -Name $moduleName)) {
             Import-Module -Name $moduleName -ErrorAction Ignore
         }
     }
