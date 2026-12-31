@@ -552,9 +552,10 @@ if ($ownsWtmux -and
     ($null -ne (Get-Command -Name Set-WtmuxStatusBar -ErrorAction Ignore))) {
     $leftMarkup = ConvertTo-WtmuxMarkup -Text $gitSegment
     $rightMarkup = ConvertTo-WtmuxMarkup -Text $rightSegment
-    Set-WtmuxStatusBar -Left $leftMarkup -Right $rightMarkup
-    Write-Output ''
-    exit 0
+    if (Set-WtmuxStatusBar -Left $leftMarkup -Right $rightMarkup) {
+        Write-Output ''
+        exit 0
+    }
 }
 
 # Inline ANSI footer rendering (non-wtmux or popup shell)
