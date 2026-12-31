@@ -286,7 +286,7 @@ function Write-EnvironmentPrompt {
             ''
         }
 
-        Set-WtmuxStatusBar -Left $statusLeft -Right $statusRight -Async
+        $null = Set-WtmuxStatusBar -Left $statusLeft -Right $statusRight -Async
     }
 
     $pathVariables = @()

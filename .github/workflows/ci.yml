@@ -421,32 +421,74 @@ jobs:
           $env:WTMUX_POPUP_CONTEXT = "$($env:WTMUX)|$($env:WTMUX_PANE)"
           if (Test-WtmuxStatusBarOwner) { throw 'Popup pane matching WTMUX|WTMUX_PANE must not own status bar' }
 
-          # 4. Set-WtmuxStatusBar skips non-owner and never caches failed writes
+          # 4. Set-WtmuxStatusBar returns [bool]: skips non-owner, returns $false on failure/timeout, $true on success/cache-hit
           $fakeBinDir = Join-Path -Path $tmpDir -ChildPath 'bin'
           New-Item -ItemType Directory -Path $fakeBinDir -Force | Out-Null
           $fakeWtmux = Join-Path -Path $fakeBinDir -ChildPath 'wtmux'
           $logFile = Join-Path -Path $tmpDir -ChildPath 'wtmux.log'
-          [System.IO.File]::WriteAllText($fakeWtmux, "#!/bin/sh`necho `"`$@`" >> `"$logFile`"`nexit 1`n", [System.Text.UTF8Encoding]::new($false))
+          $fakeScript = @(
+              '#!/bin/sh'
+              "echo `"`$@`" >> `"$logFile`""
+              'if [ -n "$FAKE_WTMUX_SLEEP" ]; then sleep "$FAKE_WTMUX_SLEEP"; fi'
+              'exit ${FAKE_WTMUX_EXIT:-1}'
+          ) -join "`n"
+          [System.IO.File]::WriteAllText($fakeWtmux, $fakeScript + "`n", [System.Text.UTF8Encoding]::new($false))
           chmod +x $fakeWtmux
           $env:PATH = "${fakeBinDir}:$($env:PATH)"
+          $env:FAKE_WTMUX_EXIT = '1'
+          $env:FAKE_WTMUX_SLEEP = $null
 
-          # Non-owner must not invoke wtmux or create cache
-          Set-WtmuxStatusBar -Left 'ignored'
+          # OutputType must declare [bool]
+          $outputTypes = @((Get-Command -Name Set-WtmuxStatusBar).OutputType | ForEach-Object { $_.Type })
+          if (-not ($outputTypes -contains [bool])) { throw 'Set-WtmuxStatusBar must declare [OutputType([bool])]' }
+
+          # Non-owner must return $false and not invoke wtmux or create cache
+          $nonOwnerResult = Set-WtmuxStatusBar -Left 'ignored'
+          if ($nonOwnerResult -isnot [bool] -or $nonOwnerResult) { throw "Non-owner must return [bool]`$false, got '$nonOwnerResult'" }
           if (Test-Path -LiteralPath $logFile) { throw 'Non-owner must not invoke wtmux' }
 
-          # Owner with failing wtmux (sync and async) must not cache failures
+          # Owner with failing wtmux (sync and async) must return $false on sync failure and not cache failures
           $env:WTMUX_POPUP_CONTEXT = $null
-          Set-WtmuxStatusBar -Left 'first-sync'
-          Set-WtmuxStatusBar -Left 'first-sync'
+          $failRes1 = Set-WtmuxStatusBar -Left 'first-sync'
+          $failRes2 = Set-WtmuxStatusBar -Left 'first-sync'
+          if ($failRes1 -isnot [bool] -or $failRes1 -or $failRes2 -isnot [bool] -or $failRes2) {
+              throw "Failing sync Set-WtmuxStatusBar must return `$false (got '$failRes1', '$failRes2')"
+          }
           $syncCalls = @(Get-Content -LiteralPath $logFile)
           if ($syncCalls.Count -ne 2) { throw "Failed sync write was cached (expected 2 calls, got $($syncCalls.Count))" }
 
-          Set-WtmuxStatusBar -Right 'first-async' -Async
+          $asyncRes1 = Set-WtmuxStatusBar -Right 'first-async' -Async
+          if ($asyncRes1 -isnot [bool] -or (-not $asyncRes1)) { throw "Async launch must return `$true, got '$asyncRes1'" }
           Start-Sleep -Milliseconds 300
-          Set-WtmuxStatusBar -Right 'first-async' -Async
+          $asyncRes2 = Set-WtmuxStatusBar -Right 'first-async' -Async
+          if ($asyncRes2 -isnot [bool] -or (-not $asyncRes2)) { throw "Second async launch must return `$true, got '$asyncRes2'" }
           Start-Sleep -Milliseconds 300
           $allCalls = @(Get-Content -LiteralPath $logFile)
           if ($allCalls.Count -ne 4) { throw "Failed async write was cached (expected 4 calls, got $($allCalls.Count))" }
+
+          # Succeeding wtmux returns $true and caches the update so repeated call is a cache hit ($true, no extra invoke)
+          $env:FAKE_WTMUX_EXIT = '0'
+          $okRes = Set-WtmuxStatusBar -Left 'cached-left' -Right 'cached-right'
+          if ($okRes -isnot [bool] -or (-not $okRes)) { throw "Succeeding sync Set-WtmuxStatusBar must return `$true, got '$okRes'" }
+          $afterSuccessCount = @(Get-Content -LiteralPath $logFile).Count
+          $hitRes = Set-WtmuxStatusBar -Left 'cached-left' -Right 'cached-right'
+          if ($hitRes -isnot [bool] -or (-not $hitRes)) { throw "Cache-hit Set-WtmuxStatusBar must return `$true, got '$hitRes'" }
+          if (@(Get-Content -LiteralPath $logFile).Count -ne $afterSuccessCount) {
+              throw 'Cache hit must not invoke wtmux again'
+          }
+
+          # Timed-out wtmux returns $false and does not cache the update
+          $env:FAKE_WTMUX_SLEEP = '5'
+          $timeoutRes = Set-WtmuxStatusBar -Left 'timed-out-left'
+          $env:FAKE_WTMUX_SLEEP = $null
+          if ($timeoutRes -isnot [bool] -or $timeoutRes) { throw "Timed-out Set-WtmuxStatusBar must return `$false, got '$timeoutRes'" }
+          $afterTimeoutCount = @(Get-Content -LiteralPath $logFile).Count
+          $env:FAKE_WTMUX_EXIT = '0'
+          $retryAfterTimeout = Set-WtmuxStatusBar -Left 'timed-out-left'
+          if (-not $retryAfterTimeout -or (@(Get-Content -LiteralPath $logFile).Count -ne ($afterTimeoutCount + 1))) {
+              throw 'Timed-out update must not be cached'
+          }
+          $env:FAKE_WTMUX_EXIT = $null
 
           # 5. wtmux/.wtmux.conf portability check (no hardcoded user/drive paths or raw backslashes in bind)
           $confText = Get-Content -LiteralPath $wtmuxConf -Raw
@@ -737,6 +779,7 @@ jobs:
           function Set-WtmuxStatusBar {
               param([string]$Left, [string]$Right, [switch]$Async)
               $script:WtmuxCalls.Add([PSCustomObject]@{ Left = $Left; Right = $Right; Async = [bool]$Async })
+              return $true
           }
 
           Push-Location -LiteralPath $repoDir
@@ -764,7 +807,8 @@ jobs:
               $env:WTMUX = '/tmp/s,123,0'; $env:WTMUX_PANE = '%1'; $env:WTMUX_POPUP_CONTEXT = $null
               $script:CapturedHost.Clear() | Out-Null
               $script:WtmuxCalls.Clear()
-              [void](Write-EnvironmentPrompt -ExtraRightStatusSegments { 'EXTRA#1' })
+              $wtmuxPromptReturn = Write-EnvironmentPrompt -ExtraRightStatusSegments { 'EXTRA#1' }
+              if ($wtmuxPromptReturn -ne ' ') { throw "wtmux prompt must return only space without leaking bool, got: '$wtmuxPromptReturn'" }
               $outWtmux = $script:CapturedHost.ToString()
               $dirSep = [string][System.IO.Path]::DirectorySeparatorChar
               if ($outWtmux -ne "${dirSep}$") { throw "Expected worktree-root separator inline in wtmux, got: '$outWtmux'" }
@@ -920,20 +964,32 @@ jobs:
               throw "Fault isolation placeholders missing: '$out3'"
           }
 
-          # 4. wtmux owner pushes to status-left/status-right and emits blank footer; popup stays inline
+          # 4. wtmux owner pushes to status-left/status-right and emits blank footer; failing wtmux falls back inline; popup stays inline
           $fakeBin = Join-Path -Path $tmpDir -ChildPath 'fakebin'
           New-Item -ItemType Directory -Path $fakeBin -Force | Out-Null
           $wtmuxLog = Join-Path -Path $tmpDir -ChildPath 'copilot-wtmux.log'
           $fakeWtmux = Join-Path -Path $fakeBin -ChildPath 'wtmux'
-          [System.IO.File]::WriteAllText($fakeWtmux, "#!/bin/sh`necho `"`$@`" >> `"$wtmuxLog`"`nexit 0`n", [System.Text.UTF8Encoding]::new($false))
+          [System.IO.File]::WriteAllText($fakeWtmux, "#!/bin/sh`necho `"`$@`" >> `"$wtmuxLog`"`nexit `${FAKE_COPILOT_WTMUX_EXIT:-0}`n", [System.Text.UTF8Encoding]::new($false))
           chmod +x $fakeWtmux
           $origPath = $env:PATH
           try {
               $env:PATH = "${fakeBin}:${origPath}"
+              $env:FAKE_COPILOT_WTMUX_EXIT = '0'
               $env:WTMUX = '/tmp/s,88888,7'; $env:WTMUX_PANE = '%4'; $env:WTMUX_POPUP_CONTEXT = $null
               $outWtmux = ($json1 | pwsh -NoProfile -File $statuslineScript) -join "`n"
               if (-not [string]::IsNullOrEmpty($outWtmux)) { throw "Expected blank footer in wtmux owner mode, got: '$outWtmux'" }
               if (-not (Test-Path -LiteralPath $wtmuxLog)) { throw 'Expected wtmux status update call' }
+
+              # When wtmux fails, copilot-statusline must fall back to inline ANSI footer
+              Remove-Item -LiteralPath $wtmuxLog -Force
+              $env:FAKE_COPILOT_WTMUX_EXIT = '1'
+              $env:WTMUX = '/tmp/s,88888,8'
+              $outFallback = ($json1 | pwsh -NoProfile -File $statuslineScript) -join "`n"
+              if ($outFallback -notmatch '42%' -or $outFallback -notmatch '\$0\.25') {
+                  throw "Expected inline ANSI footer fallback when Set-WtmuxStatusBar returns `$false, got: '$outFallback'"
+              }
+              $env:FAKE_COPILOT_WTMUX_EXIT = '0'
+              $env:WTMUX = '/tmp/s,88888,7'
 
               Remove-Item -LiteralPath $wtmuxLog -Force
               $env:WTMUX_POPUP_CONTEXT = "$($env:WTMUX)|$($env:WTMUX_PANE)"
@@ -943,6 +999,7 @@ jobs:
               }
           } finally {
               $env:PATH = $origPath
+              $env:FAKE_COPILOT_WTMUX_EXIT = $null
               $env:WTMUX = $null; $env:WTMUX_PANE = $null; $env:WTMUX_POPUP_CONTEXT = $null
           }
 

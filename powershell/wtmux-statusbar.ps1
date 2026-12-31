@@ -453,9 +453,12 @@ function Set-WtmuxStatusBar {
         Deduplicates writes across processes using a mutex-serialized atomic
         cache keyed by server PID, server start ticks, and session ID. Skips all
         work when Test-WtmuxStatusBarOwner is $false, and never caches failed
-        synchronous or asynchronous writes.
+        synchronous or asynchronous writes. Returns $true when the update
+        succeeded (or matched the cache / launched asynchronously) and $false
+        when the update could not run, failed, or timed out.
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Status-bar updates are non-destructive UI refreshes invoked per prompt.')]
+    [OutputType([bool])]
     [CmdletBinding()]
     param(
         [AllowEmptyString()]
@@ -468,33 +471,35 @@ function Set-WtmuxStatusBar {
     )
 
     if (-not (Test-WtmuxStatusBarOwner)) {
-        return
+        return $false
     }
 
     $hasLeft = $PSBoundParameters.ContainsKey('Left')
     $hasRight = $PSBoundParameters.ContainsKey('Right')
     if ((-not $hasLeft) -and (-not $hasRight)) {
-        return
+        return $false
     }
 
     # Reap any finished async children before comparing cached state
     Complete-WtmuxPendingUpdate
 
-    $wtmuxExe = Get-Command -Name 'wtmux' -CommandType Application -ErrorAction Ignore
+    $wtmuxExe = Get-Command -Name 'wtmux' -CommandType Application -ErrorAction Ignore | Select-Object -First 1
     if ($null -eq $wtmuxExe) {
-        return
+        return $false
     }
 
     $identity = Get-WtmuxSessionIdentity
     if ([string]::IsNullOrWhiteSpace($identity)) {
-        return
+        return $false
     }
 
     $cacheDir = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath 'wtmux-statusbar'
     $cacheFile = Join-Path -Path $cacheDir -ChildPath "$identity.json"
 
     $pendingUpdates = @{}
+    $cacheState = @{ Checked = $false }
     Invoke-WithWtmuxCacheMutex -Identity $identity -Action {
+        $cacheState['Checked'] = $true
         $cached = Read-WtmuxStatusCache -CacheFile $cacheFile
         if ($hasLeft) {
             $leftVal = if ($null -eq $Left) { '' } else { $Left }
@@ -510,8 +515,17 @@ function Set-WtmuxStatusBar {
         }
     }
 
+    if (-not $cacheState['Checked']) {
+        if ($hasLeft) {
+            $pendingUpdates['Left'] = if ($null -eq $Left) { '' } else { $Left }
+        }
+        if ($hasRight) {
+            $pendingUpdates['Right'] = if ($null -eq $Right) { '' } else { $Right }
+        }
+    }
+
     if ($pendingUpdates.Count -eq 0) {
-        return
+        return $true
     }
 
     # Build per-session set-option arguments (never -g)
@@ -559,11 +573,11 @@ function Set-WtmuxStatusBar {
         $proc = [System.Diagnostics.Process]::Start($psi)
     } catch {
         Write-Verbose "Failed to start wtmux for status update: $_"
-        return
+        return $false
     }
 
     if ($null -eq $proc) {
-        return
+        return $false
     }
 
     try {
@@ -580,7 +594,7 @@ function Set-WtmuxStatusBar {
             CacheFile = $cacheFile
             Updates   = $pendingUpdates
         })
-        return
+        return $true
     }
 
     $succeeded = $false
@@ -603,4 +617,6 @@ function Set-WtmuxStatusBar {
             Write-WtmuxStatusCacheAtomic -CacheFile $cacheFile -State $state
         }
     }
+
+    return $succeeded
 }
