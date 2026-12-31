@@ -572,9 +572,58 @@ jobs:
               & $launcher -Session 'missing' -Command 'echo missing' -NoFallback
               $returned = $true
               if (-not $returned) { throw 'Missing wtmux with -NoFallback must return to caller' }
+
+              # 9. WTMUX_DEFAULT_SESSION sets default base session name while WTMUX_PROFILE_SESSION and -Session take precedence
+              $env:PATH = "${fakeBin}:${origPath}"
+              $env:FAKE_WTMUX_EXIT = '0'
+              $env:WTMUX_DEFAULT_SESSION = 'wt/default'
+              Remove-Item -LiteralPath $argsLog -Force -ErrorAction Ignore
+              & pwsh -NoProfile -File $launcher -Directory $workDir
+              if ($LASTEXITCODE -ne 0) { throw "Expected exit 0 with WTMUX_DEFAULT_SESSION, got $LASTEXITCODE" }
+              $loggedDef = @(Get-Content -LiteralPath $argsLog)
+              if ($loggedDef[2] -notmatch '^wt_default-\d+$') {
+                  throw "Expected WTMUX_DEFAULT_SESSION base name, got: $($loggedDef -join ' | ')"
+              }
+
+              $env:WTMUX_PROFILE_SESSION = 'prof'
+              Remove-Item -LiteralPath $argsLog -Force
+              & pwsh -NoProfile -File $launcher -Directory $workDir
+              $loggedProf = @(Get-Content -LiteralPath $argsLog)
+              if ($loggedProf[2] -notmatch '^prof-\d+$') {
+                  throw "Expected WTMUX_PROFILE_SESSION to override WTMUX_DEFAULT_SESSION, got: $($loggedProf -join ' | ')"
+              }
+
+              Remove-Item -LiteralPath $argsLog -Force
+              & pwsh -NoProfile -File $launcher -Session 'explicit' -Directory $workDir
+              $loggedExp = @(Get-Content -LiteralPath $argsLog)
+              if ($loggedExp[2] -notmatch '^explicit-\d+$') {
+                  throw "Expected -Session to override env vars, got: $($loggedExp -join ' | ')"
+              }
+              $env:WTMUX_PROFILE_SESSION = $null
+              $env:WTMUX_DEFAULT_SESSION = $null
+
+              # 10. -ReturnOnFallback (and -NoExit alias) runs fallback without terminating caller host and preserves $LASTEXITCODE
+              $env:WTMUX = '/tmp/sock,1234,0'
+              Remove-Item -LiteralPath $argsLog -Force -ErrorAction Ignore
+              Remove-Item -LiteralPath $fallbackMarker -Force -ErrorAction Ignore
+              & $launcher -Command "echo return-fallback > '$fallbackMarker'; exit 7" -ReturnOnFallback
+              if ($LASTEXITCODE -ne 7) { throw "Expected `$LASTEXITCODE 7 from -ReturnOnFallback, got $LASTEXITCODE" }
+              if (-not (Test-Path -LiteralPath $fallbackMarker)) { throw 'Expected fallback command to run with -ReturnOnFallback' }
+              if (Test-Path -LiteralPath $argsLog) { throw 'Early -ReturnOnFallback inside WTMUX must not fall through to wtmux new-session' }
+              Remove-Item -LiteralPath $fallbackMarker -Force
+
+              # Fast wtmux failure with -NoExit alias also returns normally with $LASTEXITCODE intact
+              $env:WTMUX = $null
+              $env:FAKE_WTMUX_EXIT = '1'
+              & $launcher -Command "echo alias-fallback > '$fallbackMarker'; exit 5" -NoExit
+              if ($LASTEXITCODE -ne 5) { throw "Expected `$LASTEXITCODE 5 from -NoExit alias, got $LASTEXITCODE" }
+              if (-not (Test-Path -LiteralPath $fallbackMarker)) { throw 'Expected fallback command to run with -NoExit' }
+              Remove-Item -LiteralPath $fallbackMarker -Force
           } finally {
               $env:PATH = $origPath
               $env:WTMUX = $null
+              $env:WTMUX_PROFILE_SESSION = $null
+              $env:WTMUX_DEFAULT_SESSION = $null
               $env:FAKE_WTMUX_EXIT = $null
               $env:FAKE_WTMUX_SLEEP = $null
           }

@@ -2,24 +2,41 @@
 .SYNOPSIS
     Per-tab wtmux launcher for Windows Terminal profiles.
 .DESCRIPTION
-    Reads WTMUX_PROFILE_SESSION, WTMUX_PROFILE_COMMAND, and
-    WTMUX_PROFILE_NOFALLBACK (overridable via parameters), expands %VAR%
+    Reads WTMUX_PROFILE_SESSION, WTMUX_DEFAULT_SESSION, WTMUX_PROFILE_COMMAND,
+    and WTMUX_PROFILE_NOFALLBACK (overridable via parameters), expands %VAR%
     references, starts a tab-unique '<base>-<pid>' wtmux session, and falls
     back to running the raw command if wtmux is missing or fails fast to start
-    (unless -NoFallback is specified).
+    (unless -NoFallback is specified). Pass -ReturnOnFallback (alias -NoExit)
+    to return normally with $LASTEXITCODE intact instead of calling
+    [Environment]::Exit on raw-command fallback.
 #>
 [CmdletBinding()]
 param(
     [string]$Session,
     [string]$Command,
     [string]$Directory,
-    [switch]$NoFallback
+    [switch]$NoFallback,
+    [Alias('NoExit')]
+    [switch]$ReturnOnFallback
 )
 
-$effectiveSession = if (-not [string]::IsNullOrWhiteSpace($Session)) {
-    $Session
-} else {
-    [Environment]::GetEnvironmentVariable('WTMUX_PROFILE_SESSION')
+$effectiveSession = $null
+foreach ($candidate in @(
+    $Session,
+    [Environment]::GetEnvironmentVariable('WTMUX_PROFILE_SESSION'),
+    [Environment]::GetEnvironmentVariable('WTMUX_DEFAULT_SESSION')
+)) {
+    if (-not [string]::IsNullOrWhiteSpace($candidate)) {
+        $sanitized = [Environment]::ExpandEnvironmentVariables($candidate).Trim()
+        $sanitized = $sanitized -replace '[^A-Za-z0-9_.-]', '_'
+        if (-not [string]::IsNullOrWhiteSpace($sanitized)) {
+            $effectiveSession = $sanitized
+            break
+        }
+    }
+}
+if ([string]::IsNullOrWhiteSpace($effectiveSession)) {
+    $effectiveSession = 'pwsh'
 }
 
 $effectiveCommand = if (-not [string]::IsNullOrWhiteSpace($Command)) {
@@ -39,14 +56,6 @@ if (-not $PSBoundParameters.ContainsKey('NoFallback')) {
     }
 }
 
-if (-not [string]::IsNullOrWhiteSpace($effectiveSession)) {
-    $effectiveSession = [Environment]::ExpandEnvironmentVariables($effectiveSession).Trim()
-    $effectiveSession = $effectiveSession -replace '[^A-Za-z0-9_.-]', '_'
-}
-if ([string]::IsNullOrWhiteSpace($effectiveSession)) {
-    $effectiveSession = 'pwsh'
-}
-
 if (-not [string]::IsNullOrWhiteSpace($effectiveCommand)) {
     $effectiveCommand = [Environment]::ExpandEnvironmentVariables($effectiveCommand).Trim()
 }
@@ -60,13 +69,19 @@ if (-not [string]::IsNullOrWhiteSpace($Directory)) {
 $workingDir = (Get-Location).Path
 
 function Invoke-RawProfileCommand {
-    param([string]$RawCommand)
+    param(
+        [string]$RawCommand,
+        [switch]$ReturnOnExit
+    )
 
     if (-not [string]::IsNullOrWhiteSpace($RawCommand)) {
         if (($PSVersionTable.PSVersion.Major -le 5) -or $IsWindows) {
             & $env:ComSpec /c $RawCommand
         } else {
             & /bin/sh -c $RawCommand
+        }
+        if ($ReturnOnExit) {
+            return
         }
         [Environment]::Exit([int]$LASTEXITCODE)
     }
@@ -77,6 +92,9 @@ function Invoke-RawProfileCommand {
         'powershell.exe'
     }
     & $shellExe -NoLogo
+    if ($ReturnOnExit) {
+        return
+    }
     [Environment]::Exit([int]$LASTEXITCODE)
 }
 
@@ -91,7 +109,8 @@ if ($alreadyInWtmux -or ($null -eq $wtmuxExe)) {
     if ($effectiveNoFallback) {
         return
     }
-    Invoke-RawProfileCommand -RawCommand $effectiveCommand
+    Invoke-RawProfileCommand -RawCommand $effectiveCommand -ReturnOnExit:$ReturnOnFallback
+    return
 }
 
 $sessionName = "$effectiveSession-$PID"
@@ -116,4 +135,4 @@ if ($effectiveNoFallback) {
     return
 }
 
-Invoke-RawProfileCommand -RawCommand $effectiveCommand
+Invoke-RawProfileCommand -RawCommand $effectiveCommand -ReturnOnExit:$ReturnOnFallback
