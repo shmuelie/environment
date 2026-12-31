@@ -153,6 +153,176 @@ function Merge-StatuslineColorTable {
     }
 }
 
+function Resolve-StatuslineLabelValue {
+    param([AllowNull()]$Value)
+
+    if ($null -eq $Value -or (-not ($Value -is [string]))) {
+        return $null
+    }
+
+    $trimmed = $Value.Trim()
+    if ([string]::IsNullOrEmpty($trimmed)) {
+        return $null
+    }
+
+    foreach ($ch in $trimmed.ToCharArray()) {
+        $code = [int][char]$ch
+        if (($code -ge 0x00 -and $code -le 0x1F) -or ($code -ge 0x7F -and $code -le 0x9F)) {
+            return $null
+        }
+    }
+
+    return $trimmed
+}
+
+function Resolve-StatuslineBoolValue {
+    param([AllowNull()]$Value)
+
+    if ($null -eq $Value) {
+        return $null
+    }
+    if ($Value -is [bool]) {
+        return $Value
+    }
+    if ($Value -is [string]) {
+        $trimmed = $Value.Trim().ToLowerInvariant()
+        if ($trimmed -in @('true', '1', 'yes', 'on')) {
+            return $true
+        }
+        if ($trimmed -in @('false', '0', 'no', 'off')) {
+            return $false
+        }
+    }
+    return $null
+}
+
+function Resolve-StatuslineTokenFormat {
+    param([AllowNull()]$Value)
+
+    if ($null -eq $Value -or (-not ($Value -is [string]))) {
+        return $null
+    }
+
+    $trimmed = $Value.Trim()
+    if ($trimmed.Equals('compact', [System.StringComparison]::OrdinalIgnoreCase)) {
+        return '0.#'
+    }
+    if ($trimmed.Equals('fixed', [System.StringComparison]::OrdinalIgnoreCase)) {
+        return '0.0'
+    }
+    if ($trimmed -cmatch '^0(?:\.[#0]{1,2})?$') {
+        return $trimmed
+    }
+
+    return $null
+}
+
+function Merge-StatuslineOptionTable {
+    param(
+        [Parameter(Mandatory)]
+        [hashtable]$Target,
+
+        [AllowNull()]
+        $Source
+    )
+
+    if ($null -eq $Source) {
+        return
+    }
+
+    $entries = New-Object 'System.Collections.Generic.List[object]'
+    if ($Source -is [System.Collections.IDictionary]) {
+        foreach ($entry in $Source.GetEnumerator()) {
+            $entries.Add([PSCustomObject]@{ Key = "$($entry.Key)".ToLowerInvariant(); Value = $entry.Value })
+        }
+    } elseif (-not ($Source -is [string]) -and (-not ($Source -is [ValueType]))) {
+        foreach ($prop in $Source.PSObject.Properties) {
+            $entries.Add([PSCustomObject]@{ Key = "$($prop.Name)".ToLowerInvariant(); Value = $prop.Value })
+        }
+    }
+
+    $explicitTokenFormat = $false
+    foreach ($item in $entries) {
+        switch ($item.Key) {
+            'contextlayout' {
+                if ($item.Value -is [string]) {
+                    $v = $item.Value.Trim().ToLowerInvariant()
+                    if ($v -in @('bar-first', 'label-first')) {
+                        $Target['ContextLayout'] = $v
+                    }
+                }
+            }
+            'contextpercentmode' {
+                if ($item.Value -is [string]) {
+                    $v = $item.Value.Trim().ToLowerInvariant()
+                    if ($v -in @('round', 'floor')) {
+                        $Target['ContextPercentMode'] = $v
+                    }
+                }
+            }
+            'tokenformat' {
+                $fmt = Resolve-StatuslineTokenFormat -Value $item.Value
+                if ($null -ne $fmt) {
+                    $Target['TokenFormat'] = $fmt
+                    $explicitTokenFormat = $true
+                }
+            }
+            'fixedtokendecimals' {
+                if (-not $explicitTokenFormat) {
+                    $b = Resolve-StatuslineBoolValue -Value $item.Value
+                    if ($null -ne $b) {
+                        $Target['TokenFormat'] = if ($b) { '0.0' } else { '0.#' }
+                    }
+                }
+            }
+            'inlinewidthmargin' {
+                $parsedInt = 0
+                if ($item.Value -is [int] -and $item.Value -ge 0) {
+                    $Target['InlineWidthMargin'] = $item.Value
+                } elseif ($item.Value -is [string] -and [int]::TryParse($item.Value.Trim(), [ref]$parsedInt) -and $parsedInt -ge 0) {
+                    $Target['InlineWidthMargin'] = $parsedInt
+                }
+            }
+            'rightalignrightonly' {
+                $b = Resolve-StatuslineBoolValue -Value $item.Value
+                if ($null -ne $b) {
+                    $Target['RightAlignRightOnly'] = $b
+                }
+            }
+            'aicreditslabel' {
+                $lbl = Resolve-StatuslineLabelValue -Value $item.Value
+                if ($null -ne $lbl) {
+                    $Target['AiCreditsLabel'] = $lbl
+                }
+            }
+            'aicreditserrorlabel' {
+                $lbl = Resolve-StatuslineLabelValue -Value $item.Value
+                if ($null -ne $lbl) {
+                    $Target['AiCreditsErrorLabel'] = $lbl
+                }
+            }
+            'contexterrorlabel' {
+                $lbl = Resolve-StatuslineLabelValue -Value $item.Value
+                if ($null -ne $lbl) {
+                    $Target['ContextErrorLabel'] = $lbl
+                }
+            }
+            'costerrorlabel' {
+                $lbl = Resolve-StatuslineLabelValue -Value $item.Value
+                if ($null -ne $lbl) {
+                    $Target['CostErrorLabel'] = $lbl
+                }
+            }
+            'giterrorlabel' {
+                $lbl = Resolve-StatuslineLabelValue -Value $item.Value
+                if ($null -ne $lbl) {
+                    $Target['GitErrorLabel'] = $lbl
+                }
+            }
+        }
+    }
+}
+
 # Load optional per-user local statusline hook (untracked)
 $copilotHomeDir = Join-Path -Path $HOME -ChildPath '.copilot'
 $localHookPath = Join-Path -Path $copilotHomeDir -ChildPath 'statusline.local.ps1'
@@ -217,6 +387,67 @@ foreach ($envEntry in $colorEnvMap.GetEnumerator()) {
 }
 $cErrorMarker = $colors['ErrorMarker']
 
+# Resolve layout & formatting options: defaults < $CopilotStatuslineOptions < Get-CopilotStatuslineOptions < env vars
+$options = @{
+    ContextLayout       = 'bar-first'
+    ContextPercentMode  = 'round'
+    TokenFormat         = '0.#'
+    InlineWidthMargin   = 0
+    RightAlignRightOnly = $false
+    AiCreditsLabel      = 'AI Credits'
+    AiCreditsErrorLabel = $null
+    ContextErrorLabel   = 'ctx: ?'
+    CostErrorLabel      = 'cost: ?'
+    GitErrorLabel       = 'git: ?'
+}
+
+try {
+    $localOptVar = Get-Variable -Name CopilotStatuslineOptions -ErrorAction Ignore
+    if ($null -ne $localOptVar -and $null -ne $localOptVar.Value) {
+        Merge-StatuslineOptionTable -Target $options -Source $localOptVar.Value
+    }
+} catch {
+    Write-Verbose "Failed to apply CopilotStatuslineOptions overrides: $_"
+}
+
+try {
+    if ($null -ne (Get-Command -Name Get-CopilotStatuslineOptions -ErrorAction Ignore)) {
+        $hookOptions = Get-CopilotStatuslineOptions
+        Merge-StatuslineOptionTable -Target $options -Source $hookOptions
+    }
+} catch {
+    Write-Verbose "Get-CopilotStatuslineOptions hook failed: $_"
+}
+
+$envOptions = @{}
+$optionEnvMap = @{
+    COPILOT_STATUSLINE_CONTEXT_LAYOUT         = 'ContextLayout'
+    COPILOT_STATUSLINE_CONTEXT_PERCENT_MODE   = 'ContextPercentMode'
+    COPILOT_STATUSLINE_FIXED_TOKEN_DECIMALS   = 'FixedTokenDecimals'
+    COPILOT_STATUSLINE_TOKEN_FORMAT           = 'TokenFormat'
+    COPILOT_STATUSLINE_INLINE_WIDTH_MARGIN    = 'InlineWidthMargin'
+    COPILOT_STATUSLINE_RIGHT_ALIGN_RIGHT_ONLY = 'RightAlignRightOnly'
+    COPILOT_STATUSLINE_AI_CREDITS_LABEL       = 'AiCreditsLabel'
+    COPILOT_STATUSLINE_AI_CREDITS_ERROR_LABEL = 'AiCreditsErrorLabel'
+    COPILOT_STATUSLINE_CONTEXT_ERROR_LABEL    = 'ContextErrorLabel'
+    COPILOT_STATUSLINE_COST_ERROR_LABEL       = 'CostErrorLabel'
+    COPILOT_STATUSLINE_GIT_ERROR_LABEL        = 'GitErrorLabel'
+}
+foreach ($optEnvEntry in $optionEnvMap.GetEnumerator()) {
+    $optEnvVal = [Environment]::GetEnvironmentVariable($optEnvEntry.Key)
+    if (-not [string]::IsNullOrWhiteSpace($optEnvVal)) {
+        $envOptions[$optEnvEntry.Value] = $optEnvVal
+    }
+}
+if ($envOptions.Count -gt 0) {
+    # Apply FixedTokenDecimals before TokenFormat so explicit TokenFormat wins
+    if ($envOptions.ContainsKey('FixedTokenDecimals')) {
+        Merge-StatuslineOptionTable -Target $options -Source @{ FixedTokenDecimals = $envOptions['FixedTokenDecimals'] }
+        $envOptions.Remove('FixedTokenDecimals')
+    }
+    Merge-StatuslineOptionTable -Target $options -Source $envOptions
+}
+
 function Get-VisibleLength {
     param([string]$Text)
     if ([string]::IsNullOrEmpty($Text)) { return 0 }
@@ -225,13 +456,16 @@ function Get-VisibleLength {
 }
 
 function Format-CompactTokenCount {
-    param([double]$Tokens)
+    param(
+        [double]$Tokens,
+        [string]$NumberFormat = '0.#'
+    )
     $inv = [System.Globalization.CultureInfo]::InvariantCulture
     if ($Tokens -ge 1000000.0) {
-        return ($Tokens / 1000000.0).ToString('0.#', $inv) + 'M'
+        return ($Tokens / 1000000.0).ToString($NumberFormat, $inv) + 'M'
     }
     if ($Tokens -ge 1000.0) {
-        return ($Tokens / 1000.0).ToString('0.#', $inv) + 'k'
+        return ($Tokens / 1000.0).ToString($NumberFormat, $inv) + 'k'
     }
     return ([Math]::Round($Tokens)).ToString('0', $inv)
 }
@@ -370,7 +604,7 @@ try {
         }
     }
 } catch {
-    $gitSegment = "${cErrorMarker}git: ?${reset}"
+    $gitSegment = "${cErrorMarker}$($options['GitErrorLabel'])${reset}"
 }
 
 # Segment 2: Context window usage bar (fault-isolated)
@@ -426,17 +660,26 @@ if ($null -ne $payload -and $payload.PSObject.Properties['context_window'] -and 
             $colors['ContextLow']
         }
         $bar = ($symFull * $filledCount) + ($symEmpty * $emptyCount)
-        $pctText = '{0:0}%' -f $clamped
-        $tokenSuffix = if ($hasCurrentTokens) {
-            $usedCompact = Format-CompactTokenCount -Tokens ([double]$cw.current_context_tokens)
-            $limitCompact = Format-CompactTokenCount -Tokens ([double]$cw.displayed_context_limit)
-            " ctx: ${usedCompact}/${limitCompact}"
+        $pctDisplay = if ($options['ContextPercentMode'] -eq 'floor') {
+            [Math]::Floor($clamped)
         } else {
-            ''
+            $clamped
         }
-        $ctxSegment = "${barColor}${bar} ${pctText}${tokenSuffix}${reset}"
+        $pctText = '{0:0}%' -f $pctDisplay
+        if ($hasCurrentTokens) {
+            $usedCompact = Format-CompactTokenCount -Tokens ([double]$cw.current_context_tokens) -NumberFormat $options['TokenFormat']
+            $limitCompact = Format-CompactTokenCount -Tokens ([double]$cw.displayed_context_limit) -NumberFormat $options['TokenFormat']
+            $ctxLabel = "ctx: ${usedCompact}/${limitCompact}"
+            if ($options['ContextLayout'] -eq 'label-first') {
+                $ctxSegment = "${barColor}${ctxLabel} ${bar} ${pctText}${reset}"
+            } else {
+                $ctxSegment = "${barColor}${bar} ${pctText} ${ctxLabel}${reset}"
+            }
+        } else {
+            $ctxSegment = "${barColor}${bar} ${pctText}${reset}"
+        }
     } catch {
-        $ctxSegment = "${cErrorMarker}ctx: ?${reset}"
+        $ctxSegment = "${cErrorMarker}$($options['ContextErrorLabel'])${reset}"
     }
 }
 
@@ -506,7 +749,7 @@ if ($null -ne $payload -and $payload.PSObject.Properties['cost'] -and $null -ne 
             }
         }
     } catch {
-        $costSegment = "${cErrorMarker}cost: ?${reset}"
+        $costSegment = "${cErrorMarker}$($options['CostErrorLabel'])${reset}"
     }
 }
 
@@ -531,9 +774,14 @@ if ($null -ne $payload -and $payload.PSObject.Properties['ai_used'] -and $null -
         } else {
             throw 'Unrecognized ai_used payload'
         }
-        $aiSegment = "$($colors['AiCredits'])AI Credits: ${aiText}${reset}"
+        $aiSegment = "$($colors['AiCredits'])$($options['AiCreditsLabel']): ${aiText}${reset}"
     } catch {
-        $aiSegment = "${cErrorMarker}AI Credits: ?${reset}"
+        $aiErrLabel = if ($null -ne $options['AiCreditsErrorLabel']) {
+            $options['AiCreditsErrorLabel']
+        } else {
+            "$($options['AiCreditsLabel']): ?"
+        }
+        $aiSegment = "${cErrorMarker}${aiErrLabel}${reset}"
     }
 }
 
@@ -564,16 +812,6 @@ if ([string]::IsNullOrEmpty($gitSegment) -and [string]::IsNullOrEmpty($rightSegm
     exit 0
 }
 
-if ([string]::IsNullOrEmpty($gitSegment)) {
-    Write-Output $rightSegment
-    exit 0
-}
-
-if ([string]::IsNullOrEmpty($rightSegment)) {
-    Write-Output $gitSegment
-    exit 0
-}
-
 $width = 0
 try {
     if ($null -ne $Host.UI -and $null -ne $Host.UI.RawUI -and $Host.UI.RawUI.WindowSize.Width -gt 0) {
@@ -589,10 +827,33 @@ if ($width -le 0) {
         $width = $parsedCols
     }
 }
+$effectiveWidth = if ($width -gt 0) {
+    [Math]::Max(0, $width - [int]$options['InlineWidthMargin'])
+} else {
+    0
+}
+
+if ([string]::IsNullOrEmpty($gitSegment)) {
+    if ($options['RightAlignRightOnly'] -and $effectiveWidth -gt 0) {
+        $rightOnlyLen = Get-VisibleLength -Text $rightSegment
+        $rightOnlyPad = $effectiveWidth - $rightOnlyLen
+        if ($rightOnlyPad -gt 0) {
+            Write-Output ((' ' * $rightOnlyPad) + $rightSegment)
+            exit 0
+        }
+    }
+    Write-Output $rightSegment
+    exit 0
+}
+
+if ([string]::IsNullOrEmpty($rightSegment)) {
+    Write-Output $gitSegment
+    exit 0
+}
 
 $leftLen = Get-VisibleLength -Text $gitSegment
 $rightLen = Get-VisibleLength -Text $rightSegment
-$padLen = $width - $leftLen - $rightLen
+$padLen = $effectiveWidth - $leftLen - $rightLen
 if ($padLen -ge 2) {
     Write-Output ($gitSegment + (' ' * $padLen) + $rightSegment)
 } else {

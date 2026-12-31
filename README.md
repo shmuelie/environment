@@ -165,6 +165,19 @@ $CopilotStatuslineColors = @{
     ErrorMarker  = "$([char]0x1B)[2m"
 }
 ```
+- Customize layout and formatting via `$CopilotStatuslineOptions` or `Get-CopilotStatuslineOptions` in `~/.copilot/statusline.local.ps1`, or via `COPILOT_STATUSLINE_*` environment variables (higher precedence). Supported keys: `ContextLayout` (`bar-first` default or `label-first`), `ContextPercentMode` (`round` default or `floor`), `TokenFormat` (`0.#` default, `0.0`, `0.##`, `0.00`, `compact`, or `fixed`) / `FixedTokenDecimals` (`$true`/`$false`), `InlineWidthMargin` (integer `>= 0`, default `0`), `RightAlignRightOnly` (`$false` default), `AiCreditsLabel` (`AI Credits` default), and explicit error-label overrides (`AiCreditsErrorLabel`, `ContextErrorLabel`, `CostErrorLabel`, `GitErrorLabel`). Invalid values fall back safely to defaults:
+
+```powershell
+# ~/.copilot/statusline.local.ps1
+$CopilotStatuslineOptions = @{
+    ContextLayout       = 'label-first'
+    ContextPercentMode  = 'floor'
+    TokenFormat         = '0.0'
+    InlineWidthMargin   = 4
+    RightAlignRightOnly = $true
+    AiCreditsLabel      = 'AIU'
+}
+```
 - Write an alternate directory path to `~/.copilot/statusline-cwd/<session_id>` to override the Git working directory shown for an active session.
 
 ## Machine-Specific Overrides
