@@ -687,6 +687,47 @@ jobs:
               if (Test-Path -LiteralPath $popupLog) {
                   throw 'Missing WTMUX must not launch child shell'
               }
+
+              # 4. -WhatIf previews popup launch without starting child pwsh
+              $env:WTMUX = "$wtmuxPid,0"
+              $env:WTMUX_PANE = '%12'
+              $whatIfOut = & $popupScript -PaneDirectory $explicitDir -WhatIf 2>&1
+              if ($LASTEXITCODE -ne 0) {
+                  throw "Expected exit 0 under -WhatIf, got $LASTEXITCODE ($($whatIfOut -join '; '))"
+              }
+              if (Test-Path -LiteralPath $popupLog) {
+                  throw '-WhatIf must not launch child shell'
+              }
+
+              # 5. Malformed WTMUX_PANE values fail explicitly
+              foreach ($badPane in @('%0', '1', '%abc', '%1;extra', ' %1')) {
+                  $env:WTMUX_PANE = $badPane
+                  $errPane = & {
+                      $ErrorActionPreference = 'Continue'
+                      (& $popupScript -PaneDirectory $explicitDir 2>&1) -join "`n"
+                  }
+                  if ($LASTEXITCODE -eq 0 -or ($errPane -notmatch 'Invalid WTMUX_PANE')) {
+                      throw "Expected invalid WTMUX_PANE error for '$badPane', got exit $LASTEXITCODE ($errPane)"
+                  }
+                  if (Test-Path -LiteralPath $popupLog) {
+                      throw "Malformed WTMUX_PANE '$badPane' must not launch child shell"
+                  }
+              }
+
+              # 6. Control characters and double quotes in -PaneDirectory fail explicitly
+              $env:WTMUX_PANE = '%12'
+              foreach ($badDir in @("${explicitDir}`n", "${explicitDir}`t", "${explicitDir}`"bad")) {
+                  $errDir = & {
+                      $ErrorActionPreference = 'Continue'
+                      (& $popupScript -PaneDirectory $badDir 2>&1) -join "`n"
+                  }
+                  if ($LASTEXITCODE -eq 0 -or ($errDir -notmatch 'control characters and double quotes')) {
+                      throw "Expected unsafe directory error, got exit $LASTEXITCODE ($errDir)"
+                  }
+                  if (Test-Path -LiteralPath $popupLog) {
+                      throw 'Unsafe -PaneDirectory must not launch child shell'
+                  }
+              }
           } finally {
               $env:PATH = $origPath
               $env:WTMUX = $null
