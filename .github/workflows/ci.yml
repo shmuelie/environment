@@ -580,10 +580,27 @@ jobs:
           }
           $env:FAKE_WTMUX_EXIT = $null
 
-          # 5. wtmux/.wtmux.conf portability check (no hardcoded user/drive paths or raw backslashes in bind)
+          # 5. wtmux/.wtmux.conf portability, baseline options, and local-override check
           $confText = Get-Content -LiteralPath $wtmuxConf -Raw
           if ($confText -match '[A-Za-z]:\\') { throw 'wtmux/.wtmux.conf must not contain hardcoded drive paths' }
           if ($confText -notmatch 'bind P display-popup -E --pane-directory') { throw 'wtmux/.wtmux.conf missing portable popup binding' }
+          foreach ($expected in @(
+              'set -g default-terminal "screen-256color"',
+              'set -g history-limit 50000',
+              'set -g automatic-rename on',
+              'set -g display-time 4000',
+              'set -g status-interval 5',
+              'set -g set-clipboard external',
+              'set -g allow-application-clipboard on',
+              'source-file ~/.wtmux.local.conf'
+          )) {
+              if (-not $confText.Contains($expected)) {
+                  throw "wtmux/.wtmux.conf missing expected line: $expected"
+              }
+          }
+          if ($confText -match '(?m)^source-file\s+-q\b') {
+              throw 'wtmux/.wtmux.conf must not pass -q to source-file (wtmux parses the first token as the path)'
+          }
 
           Write-Host 'wtmux unit tests OK'
           EOF
