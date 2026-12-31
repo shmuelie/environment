@@ -187,6 +187,7 @@ Keep host-specific paths, credentials, and environment variables out of tracked 
 - **Git**: `git/.gitconfig` includes `~/.gitconfig.local`. Put per-machine `[user]` identity there, and run `gh auth setup-git` if you use GitHub CLI for HTTPS git credentials.
 - **Bash**: `bash/.bash_exports` sources `~/.bash_exports.local` when present (for host-specific variables such as `DISPLAY`).
 - **PowerShell**: create untracked `Microsoft.PowerShell_paths.ps1` or `Microsoft.PowerShell_profile.local.ps1` beside `$PROFILE` (loaded automatically if present), set `$env:SOURCE_REPOS` for repository roots, and set `$env:VSDEV_VERSION=none` (or `skip`/`0`) to skip automatic Visual Studio initialization. Downstream profile overlays dot-sourcing `powershell/Import-EnvironmentProfile.ps1` can also pass `-MinimumModuleVersions` / `-ModuleRemediationHint` (or set `$EnvironmentMinimumModuleVersions` / `$EnvironmentModuleRemediationHint` beforehand) to enforce minimum `Shmuelie.*` module versions with actionable warnings.
+- **wtmux**: `wtmux/.wtmux.conf` ends with `source-file ~/.wtmux.local.conf` (silently skipped by `wtmux` when absent) for per-machine `status-style`, `history-limit`, or keybinding overrides.
 - **Local files**: any `*.local` or `*.local.*` file is git-ignored and skipped by the install scripts.
 
 ### tmux Session Preservation Across Reboots (`systemd/`)
