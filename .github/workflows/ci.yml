@@ -1234,6 +1234,92 @@ jobs:
               } finally {
                   $env:COPILOT_STATUSLINE_COLOR_AI_CREDITS = $null
               }
+
+              # 6. Layout and formatting options via statusline.local.ps1 and env vars (with invalid-value fallbacks)
+              $optHook = @(
+                  '$CopilotStatuslineOptions = @{'
+                  "    ContextLayout = 'label-first'"
+                  "    ContextPercentMode = 'floor'"
+                  "    TokenFormat = '0.0'"
+                  '    InlineWidthMargin = 4'
+                  '    RightAlignRightOnly = $true'
+                  "    AiCreditsLabel = 'AIU'"
+                  '}'
+              ) -join "`n"
+              [System.IO.File]::WriteAllText($localHook, $optHook, [System.Text.UTF8Encoding]::new($false))
+              $jsonOpt = @{
+                  cwd = $repoDir
+                  session_id = 'sess-opt-6'
+                  context_window = @{
+                      current_context_tokens = 100000
+                      displayed_context_limit = 200000
+                      current_context_used_percentage = 21.9
+                  }
+                  ai_used = @{ formatted = '0.75' }
+              } | ConvertTo-Json -Compress
+              $outOpt = ($jsonOpt | pwsh -NoProfile -File $statuslineScript) -join "`n"
+              if ($outOpt -notmatch 'ctx: 100\.0k/200\.0k .* 21%' -or $outOpt -notmatch 'AIU: 0\.75') {
+                  throw "Expected label-first, floored 21%, fixed 0.0 tokens, and AIU label, got: '$outOpt'"
+              }
+
+              # Custom AI credits error label on bad payload
+              $outOptErr = ($json3 | pwsh -NoProfile -File $statuslineScript) -join "`n"
+              if ($outOptErr -notmatch 'AIU: \?') {
+                  throw "Expected AIU: ? error label from AiCreditsLabel, got: '$outOptErr'"
+              }
+
+              # Right-only right alignment with InlineWidthMargin
+              $jsonRightOnly = @{
+                  session_id = 'sess-right-only'
+                  context_window = @{ used_percentage = 50 }
+              } | ConvertTo-Json -Compress
+              $env:COLUMNS = '80'
+              try {
+                  $outRightOnly = ($jsonRightOnly | pwsh -NoProfile -File $statuslineScript) -join "`n"
+                  $strippedRightOnly = [regex]::Replace($outRightOnly, [regex]::Escape($esc) + '\[[0-9;?]*[ -/]*[@-~]', '')
+                  if ($strippedRightOnly.Length -ne 76 -or (-not $strippedRightOnly.StartsWith(' '))) {
+                      throw "Expected right-aligned width 76 (80 - 4 margin), got length $($strippedRightOnly.Length): '$strippedRightOnly'"
+                  }
+              } finally {
+                  $env:COLUMNS = $null
+              }
+
+              # Invalid options in hook fall back safely to defaults, and env vars take precedence
+              $badOptHook = @(
+                  '$CopilotStatuslineOptions = @{'
+                  "    ContextLayout = 'bogus'"
+                  "    ContextPercentMode = 'bogus'"
+                  "    TokenFormat = 'bad-fmt'"
+                  '    InlineWidthMargin = -5'
+                  "    RightAlignRightOnly = 'maybe'"
+                  "    AiCreditsLabel = `"bad`nlabel`""
+                  '}'
+              ) -join "`n"
+              [System.IO.File]::WriteAllText($localHook, $badOptHook, [System.Text.UTF8Encoding]::new($false))
+              $outBadFallback = ($jsonOpt | pwsh -NoProfile -File $statuslineScript) -join "`n"
+              if ($outBadFallback -notmatch '22% ctx: 100k/200k' -or $outBadFallback -notmatch 'AI Credits: 0\.75') {
+                  throw "Invalid options must fall back to defaults, got: '$outBadFallback'"
+              }
+
+              $env:COPILOT_STATUSLINE_CONTEXT_LAYOUT = 'label-first'
+              $env:COPILOT_STATUSLINE_CONTEXT_PERCENT_MODE = 'floor'
+              $env:COPILOT_STATUSLINE_FIXED_TOKEN_DECIMALS = 'true'
+              $env:COPILOT_STATUSLINE_AI_CREDITS_ERROR_LABEL = 'Credits Unavailable'
+              try {
+                  $outEnvOpt = ($jsonOpt | pwsh -NoProfile -File $statuslineScript) -join "`n"
+                  if ($outEnvOpt -notmatch 'ctx: 100\.0k/200\.0k .* 21%') {
+                      throw "Expected env var layout/floor/fixed-decimals overrides, got: '$outEnvOpt'"
+                  }
+                  $outEnvErr = ($json3 | pwsh -NoProfile -File $statuslineScript) -join "`n"
+                  if ($outEnvErr -notmatch 'Credits Unavailable') {
+                      throw "Expected env var COPILOT_STATUSLINE_AI_CREDITS_ERROR_LABEL override, got: '$outEnvErr'"
+                  }
+              } finally {
+                  $env:COPILOT_STATUSLINE_CONTEXT_LAYOUT = $null
+                  $env:COPILOT_STATUSLINE_CONTEXT_PERCENT_MODE = $null
+                  $env:COPILOT_STATUSLINE_FIXED_TOKEN_DECIMALS = $null
+                  $env:COPILOT_STATUSLINE_AI_CREDITS_ERROR_LABEL = $null
+              }
           } finally {
               if ($hadHook) {
                   [System.IO.File]::WriteAllText($localHook, $backupHook, [System.Text.UTF8Encoding]::new($false))
