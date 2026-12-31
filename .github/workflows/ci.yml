@@ -301,6 +301,41 @@ jobs:
           if (Test-Interactive) { throw 'Expected POWERSHELL_NONINTERACTIVE=true to force $false' }
           $env:POWERSHELL_NONINTERACTIVE = $null
 
+          # 10. Test-Interactive: [Console]::IsInputRedirected exception fails closed in default mode (even under SSH/UserInteractive)
+          $origCheck = (Get-Command -Name Test-ConsoleInputRedirected -CommandType Function).ScriptBlock
+          try {
+              function Test-ConsoleInputRedirected { throw [System.IO.IOException]::new('Invalid console handle') }
+              $env:SSH_CONNECTION = '10.0.0.1 12345 10.0.0.2 22'
+              if (Test-Interactive) { throw 'Expected Test-Interactive to fail closed ($false) when [Console]::IsInputRedirected throws' }
+              if (Test-Interactive -HostUI) { throw 'Expected ConsoleHost with throwing console handle to fail closed even with -HostUI' }
+          } finally {
+              Set-Item -Path Function:\Test-ConsoleInputRedirected -Value $origCheck
+          }
+
+          # 11. Test-Interactive -HostUI succeeds in custom console-less host (Default Host) even when console probe throws, while honoring POWERSHELL_NONINTERACTIVE
+          $hostedPs = [powershell]::Create()
+          try {
+              $escapedPsDir = $psDir -replace "'", "''"
+              $hostedScript = @(
+                  "`$ErrorActionPreference = 'Stop'"
+                  ". '$escapedPsDir/Test-Interactive.ps1'"
+                  "function Test-ConsoleInputRedirected { throw [System.IO.IOException]::new('Invalid console handle') }"
+                  "`$env:POWERSHELL_NONINTERACTIVE = `$null"
+                  "if (Test-Interactive) { throw 'Default mode in console-less host must fail closed when console probe throws' }"
+                  "if (-not (Test-Interactive -HostUI)) { throw 'Expected -HostUI to return true in non-ConsoleHost with Host.UI' }"
+                  "`$env:POWERSHELL_NONINTERACTIVE = '1'"
+                  "if (Test-Interactive -HostUI) { throw 'Expected POWERSHELL_NONINTERACTIVE=1 to override -HostUI' }"
+                  "'OK'"
+              ) -join "`n"
+              $hostedOut = $hostedPs.AddScript($hostedScript).Invoke()
+              if ($hostedPs.HadErrors -or ($hostedOut -join '') -ne 'OK') {
+                  $errs = ($hostedPs.Streams.Error | ForEach-Object { $_.ToString() }) -join '; '
+                  throw "Hosted -HostUI test failed: $errs"
+              }
+          } finally {
+              $hostedPs.Dispose()
+          }
+
           Write-Host 'Test-SshSession & Test-Interactive unit tests OK'
           EOF
           script -qec "pwsh -NoProfile -File '$tmp/test-ssh-interactive.ps1' '$(pwd)/powershell'" /dev/null

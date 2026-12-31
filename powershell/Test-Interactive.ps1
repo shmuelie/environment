@@ -3,13 +3,22 @@ if (Test-Path -LiteralPath $sshHelperPath) {
     . $sshHelperPath
 }
 
+function Test-ConsoleInputRedirected {
+    [OutputType([bool])]
+    [CmdletBinding()]
+    param()
+
+    return [Console]::IsInputRedirected
+}
+
 function Test-Interactive {
     <#
     .SYNOPSIS
         Determines whether both the user and process are interactive.
     .DESCRIPTION
         Honors explicit -NonInteractive flags, POWERSHELL_NONINTERACTIVE, and
-        redirected stdin. Recognizes interactive SSH PTY sessions even when
+        redirected stdin. Fails closed when [Console]::IsInputRedirected throws.
+        Recognizes interactive SSH PTY sessions even when
         [Environment]::UserInteractive is $false, and supports -HostUI for
         custom console-less hosts.
     #>
@@ -36,11 +45,12 @@ function Test-Interactive {
     }
 
     try {
-        if ([Console]::IsInputRedirected) {
+        if (Test-ConsoleInputRedirected) {
             return $false
         }
     } catch {
         Write-Verbose "Console input redirection check unavailable: $_"
+        return $false
     }
 
     if ([Environment]::UserInteractive) {
