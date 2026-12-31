@@ -37,7 +37,9 @@ function Format-WtOsc99Sequence {
     param(
         [string]$ProviderName,
         [string]$ProviderPath,
-        [bool]$IsOutputRedirected
+        [bool]$IsOutputRedirected,
+        [ValidateSet('BEL', 'ST')]
+        [string]$Terminator = 'BEL'
     )
 
     if ($IsOutputRedirected -or $ProviderName -ne 'FileSystem') {
@@ -62,7 +64,13 @@ function Format-WtOsc99Sequence {
         }
     }
 
-    return ([string][char]27) + ']9;9;"' + $ProviderPath + '"' + ([string][char]7)
+    $terminatorSeq = if ($Terminator -eq 'ST') {
+        ([string][char]27) + '\'
+    } else {
+        [string][char]7
+    }
+
+    return ([string][char]27) + ']9;9;"' + $ProviderPath + '"' + $terminatorSeq
 }
 
 function Get-SanitizedSshHostPrefix {
@@ -117,7 +125,18 @@ function Write-EnvironmentPrompt {
     param(
         [scriptblock]$RepoDisplayNameResolver,
         [scriptblock]$ShowChangeCountsResolver,
-        [scriptblock]$ExtraRightStatusSegments
+        [scriptblock]$ExtraRightStatusSegments,
+        [AllowEmptyString()]
+        [string]$WtmuxDurationPrefix = '',
+        [scriptblock]$WtmuxDurationFormatter,
+        [AllowEmptyString()]
+        [string]$RightStatusSeparator = '  ',
+        [ValidateSet('DurationFirst', 'ExtraFirst')]
+        [string]$RightStatusOrder = 'DurationFirst',
+        [switch]$PadWtmuxStatus,
+        [string[]]$ExcludedTimingCommands,
+        [ValidateSet('BEL', 'ST')]
+        [string]$Osc99Terminator = 'BEL'
     )
 
     $inSsh = ($null -ne (Get-Command -Name Test-SshSession -ErrorAction Ignore)) -and [bool](Test-SshSession)
@@ -126,23 +145,41 @@ function Write-EnvironmentPrompt {
     $sshPrefix = if ($inSsh) { Get-SanitizedSshHostPrefix } else { '' }
 
     $formattedDuration = $null
+    $lastCommandElapsedTime = $null
     $historyItem = Get-History -Count 1
     if ($historyItem -and ($script:PromptLastHistoryId -lt $historyItem.Id)) {
-        $lastCommandElapsedTime = $historyItem.EndExecutionTime - $historyItem.StartExecutionTime
-
-        if ($lastCommandElapsedTime.TotalSeconds -gt 3) {
-            $formattedDuration = if ($script:PromptHasFormatDuration) {
-                Format-Duration -TimeSpan $lastCommandElapsedTime
-            } elseif ($lastCommandElapsedTime.TotalSeconds -ge 3600) {
-                '{0:#0}:{1:00}:{2:00}.{3:000}' -f (($lastCommandElapsedTime.Days * 24) + $lastCommandElapsedTime.Hours), $lastCommandElapsedTime.Minutes, $lastCommandElapsedTime.Seconds, $lastCommandElapsedTime.Milliseconds
-            } elseif ($lastCommandElapsedTime.TotalSeconds -ge 60) {
-                '{0:#0}:{1:00}.{2:000}' -f $lastCommandElapsedTime.Minutes, $lastCommandElapsedTime.Seconds, $lastCommandElapsedTime.Milliseconds
-            } else {
-                '{0:0.###} seconds' -f $lastCommandElapsedTime.TotalSeconds
+        $timingExcluded = $false
+        if (($null -ne $ExcludedTimingCommands) -and ($ExcludedTimingCommands.Count -gt 0) -and (-not [string]::IsNullOrWhiteSpace($historyItem.CommandLine))) {
+            $trimmedCmd = $historyItem.CommandLine.Trim()
+            $firstToken = ($trimmedCmd -split '\s+', 2)[0]
+            foreach ($pattern in $ExcludedTimingCommands) {
+                if ([string]::IsNullOrWhiteSpace($pattern)) {
+                    continue
+                }
+                if (($trimmedCmd -ilike $pattern) -or ($firstToken -ilike $pattern)) {
+                    $timingExcluded = $true
+                    break
+                }
             }
+        }
 
-            if (-not $ownsWtmuxStatus) {
-                Write-Host -ForegroundColor Yellow ("`nCommand Time: $formattedDuration.")
+        if (-not $timingExcluded) {
+            $lastCommandElapsedTime = $historyItem.EndExecutionTime - $historyItem.StartExecutionTime
+
+            if ($lastCommandElapsedTime.TotalSeconds -gt 3) {
+                $formattedDuration = if ($script:PromptHasFormatDuration) {
+                    Format-Duration -TimeSpan $lastCommandElapsedTime
+                } elseif ($lastCommandElapsedTime.TotalSeconds -ge 3600) {
+                    '{0:#0}:{1:00}:{2:00}.{3:000}' -f (($lastCommandElapsedTime.Days * 24) + $lastCommandElapsedTime.Hours), $lastCommandElapsedTime.Minutes, $lastCommandElapsedTime.Seconds, $lastCommandElapsedTime.Milliseconds
+                } elseif ($lastCommandElapsedTime.TotalSeconds -ge 60) {
+                    '{0:#0}:{1:00}.{2:000}' -f $lastCommandElapsedTime.Minutes, $lastCommandElapsedTime.Seconds, $lastCommandElapsedTime.Milliseconds
+                } else {
+                    '{0:0.###} seconds' -f $lastCommandElapsedTime.TotalSeconds
+                }
+
+                if (-not $ownsWtmuxStatus) {
+                    Write-Host -ForegroundColor Yellow ("`nCommand Time: $formattedDuration.")
+                }
             }
         }
 
@@ -164,7 +201,7 @@ function Write-EnvironmentPrompt {
     # Guarded Windows Terminal OSC 9;9 directory reporting (avoid leaking over SSH outside wtmux)
     if ($script:PromptIsWindows -and ($inWtmux -or ($env:WT_SESSION -and (-not $inSsh)))) {
         try {
-            $osc99 = Format-WtOsc99Sequence -ProviderName $currentLocation.Provider.Name -ProviderPath $currentLocation.ProviderPath -IsOutputRedirected ([Console]::IsOutputRedirected)
+            $osc99 = Format-WtOsc99Sequence -ProviderName $currentLocation.Provider.Name -ProviderPath $currentLocation.ProviderPath -IsOutputRedirected ([Console]::IsOutputRedirected) -Terminator $Osc99Terminator
             if ($null -ne $osc99) {
                 [Console]::Write($osc99)
             }
@@ -262,28 +299,58 @@ function Write-EnvironmentPrompt {
         if ($isGitRepo -and ($null -ne $gitSummary) -and $script:PromptHasGitAnsiSegment) {
             $gitAnsi = Get-GitAnsiSegment -Summary $gitSummary -DisplayName $gitDisplayName -IncludeCounts $showChangeCounts
             $statusLeft = ConvertTo-WtmuxMarkup -Text $gitAnsi
+            if ($PadWtmuxStatus -and (-not [string]::IsNullOrEmpty($statusLeft))) {
+                $statusLeft = " $statusLeft "
+            }
         }
 
-        $rightParts = New-Object 'System.Collections.Generic.List[string]'
+        $durationSegment = $null
         if ($formattedDuration) {
             $esc = [string][char]0x1B
-            $rightParts.Add("${esc}[93m${formattedDuration}${esc}[0m")
+            $durationText = if ($null -ne $WtmuxDurationFormatter) {
+                try {
+                    [string](& $WtmuxDurationFormatter $formattedDuration $lastCommandElapsedTime)
+                } catch {
+                    Write-Verbose "WtmuxDurationFormatter evaluation failed: $_"
+                    "${WtmuxDurationPrefix}${formattedDuration}"
+                }
+            } else {
+                "${WtmuxDurationPrefix}${formattedDuration}"
+            }
+            if (-not [string]::IsNullOrWhiteSpace($durationText)) {
+                $durationSegment = "${esc}[93m${durationText}${esc}[0m"
+            }
         }
+
+        $extraParts = New-Object 'System.Collections.Generic.List[string]'
         if ($null -ne $ExtraRightStatusSegments) {
             try {
                 foreach ($seg in @(& $ExtraRightStatusSegments)) {
                     if (-not [string]::IsNullOrWhiteSpace("$seg")) {
-                        $rightParts.Add("$seg")
+                        $extraParts.Add("$seg")
                     }
                 }
             } catch {
                 Write-Verbose "ExtraRightStatusSegments evaluation failed: $_"
             }
         }
+
+        $rightParts = New-Object 'System.Collections.Generic.List[string]'
+        if ($RightStatusOrder -eq 'ExtraFirst') {
+            foreach ($seg in $extraParts) { $rightParts.Add($seg) }
+            if ($null -ne $durationSegment) { $rightParts.Add($durationSegment) }
+        } else {
+            if ($null -ne $durationSegment) { $rightParts.Add($durationSegment) }
+            foreach ($seg in $extraParts) { $rightParts.Add($seg) }
+        }
+
         $statusRight = if ($rightParts.Count -gt 0) {
-            ConvertTo-WtmuxMarkup -Text ($rightParts -join '  ')
+            ConvertTo-WtmuxMarkup -Text ($rightParts -join $RightStatusSeparator)
         } else {
             ''
+        }
+        if ($PadWtmuxStatus -and (-not [string]::IsNullOrEmpty($statusRight))) {
+            $statusRight = " $statusRight "
         }
 
         $null = Set-WtmuxStatusBar -Left $statusLeft -Right $statusRight -Async

@@ -1005,6 +1005,48 @@ jobs:
               $outPopup = $script:CapturedHost.ToString()
               if ($outPopup -notmatch 'environment \[feature \+2\]\$') { throw "Popup prompt must render inline: '$outPopup'" }
               if ($script:WtmuxCalls.Count -ne 0) { throw 'Popup prompt must not touch parent wtmux status bar' }
+
+              # 5. Configurable wtmux duration prefix/formatter, separator, ExtraFirst order, outer padding, and timing exclusions
+              $script:MockHistory = $null
+              function Get-History { param([int]$Count) return $script:MockHistory }
+              $env:WTMUX_POPUP_CONTEXT = $null
+              $baseTime = [datetime]'2026-01-01T00:00:00Z'
+
+              # 5a. Duration prefix, custom separator, ExtraFirst ordering, and outer padding
+              $script:MockHistory = [PSCustomObject]@{ Id = 101; CommandLine = 'dotnet build'; StartExecutionTime = $baseTime; EndExecutionTime = $baseTime.AddSeconds(5) }
+              $script:WtmuxCalls.Clear()
+              [void](Write-EnvironmentPrompt -WtmuxDurationPrefix 'Command Time: ' -RightStatusSeparator ' | ' -RightStatusOrder ExtraFirst -PadWtmuxStatus -ExtraRightStatusSegments { 'CTX' })
+              $left5a = $script:WtmuxCalls[0].Left
+              $right5a = $script:WtmuxCalls[0].Right
+              if (-not ($left5a.StartsWith(' ') -and $left5a.EndsWith(' '))) { throw "Expected outer padding on status-left: '$left5a'" }
+              if (-not ($right5a -match '^ CTX \| #\[fg=colour11\]Command Time: 5 seconds#\[default\] $')) {
+                  throw "Unexpected customized status-right: '$right5a'"
+              }
+
+              # 5b. Custom duration formatter + default DurationFirst order
+              $script:MockHistory = [PSCustomObject]@{ Id = 102; CommandLine = 'pwsh test'; StartExecutionTime = $baseTime; EndExecutionTime = $baseTime.AddSeconds(4) }
+              $script:WtmuxCalls.Clear()
+              [void](Write-EnvironmentPrompt -WtmuxDurationFormatter { param($d) "Took $d" } -RightStatusSeparator ' / ' -ExtraRightStatusSegments { 'TAIL' })
+              $right5b = $script:WtmuxCalls[0].Right
+              if ($right5b -notmatch '^#\[fg=colour11\]Took 4 seconds#\[default\] / TAIL$') {
+                  throw "Unexpected formatter status-right: '$right5b'"
+              }
+
+              # 5c. ExcludedTimingCommands suppresses >3s reporting while advancing history tracking
+              $script:MockHistory = [PSCustomObject]@{ Id = 103; CommandLine = 'copilot --resume'; StartExecutionTime = $baseTime; EndExecutionTime = $baseTime.AddSeconds(12) }
+              $script:WtmuxCalls.Clear()
+              [void](Write-EnvironmentPrompt -ExcludedTimingCommands @('copilot', 'code*'))
+              if (-not [string]::IsNullOrEmpty($script:WtmuxCalls[0].Right)) {
+                  throw "Excluded command must not emit timing in status-right, got: '$($script:WtmuxCalls[0].Right)'"
+              }
+
+              # 5d. Format-WtOsc99Sequence supports BEL (default) and ST terminators
+              $esc = [string][char]27
+              $bel = [string][char]7
+              $oscBel = Format-WtOsc99Sequence -ProviderName 'FileSystem' -ProviderPath 'C:\Users\dev' -IsOutputRedirected $false
+              $oscSt = Format-WtOsc99Sequence -ProviderName 'FileSystem' -ProviderPath 'C:\Users\dev' -IsOutputRedirected $false -Terminator ST
+              if ($oscBel -ne "${esc}]9;9;`"C:\Users\dev`"${bel}") { throw "Unexpected default BEL OSC 9;9: '$oscBel'" }
+              if ($oscSt -ne "${esc}]9;9;`"C:\Users\dev`"${esc}\") { throw "Unexpected ST OSC 9;9: '$oscSt'" }
           } finally {
               Pop-Location
           }
