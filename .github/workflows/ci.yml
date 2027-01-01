@@ -1434,6 +1434,179 @@ jobs:
                   $env:COPILOT_STATUSLINE_FIXED_TOKEN_DECIMALS = $null
                   $env:COPILOT_STATUSLINE_AI_CREDITS_ERROR_LABEL = $null
               }
+
+              # 7. PadWtmuxStatus, ContextBarFillMode, and TokenFormat = 'adaptive'
+              $fullBlock = [string][char]0x2588
+              $emptyBlock = [string][char]0x2591
+
+              # 7a. Default output preserves rounded bar fill (17% -> 2 filled blocks) and default compact tokens
+              Remove-Item -LiteralPath $localHook -Force -ErrorAction Ignore
+              $jsonBar = @{
+                  cwd = $repoDir
+                  session_id = 'sess-bar-default'
+                  context_window = @{
+                      current_context_tokens = 42100
+                      displayed_context_limit = 200000
+                      current_context_used_percentage = 17.6
+                  }
+              } | ConvertTo-Json -Compress
+              $outBarDefault = ($jsonBar | pwsh -NoProfile -File $statuslineScript) -join "`n"
+              $twoFilled = ($fullBlock * 2) + ($emptyBlock * 8)
+              $oneFilled = ($fullBlock * 1) + ($emptyBlock * 9)
+              if (-not $outBarDefault.Contains("${twoFilled} 18% ctx: 42.1k/200k")) {
+                  throw "Expected default rounded 2-block bar and 18% compact tokens, got: '$outBarDefault'"
+              }
+
+              # 7b. ContextBarFillMode = 'floor' via hashtable floors bar fill independently of ContextPercentMode
+              $barFloorHook = @(
+                  '$CopilotStatuslineOptions = @{'
+                  "    ContextBarFillMode = 'floor'"
+                  "    TokenFormat = 'adaptive'"
+                  '}'
+              ) -join "`n"
+              [System.IO.File]::WriteAllText($localHook, $barFloorHook, [System.Text.UTF8Encoding]::new($false))
+              $outBarFloor = ($jsonBar | pwsh -NoProfile -File $statuslineScript) -join "`n"
+              if (-not $outBarFloor.Contains("${oneFilled} 18% ctx: 42.1k/200k")) {
+                  throw "Expected floored 1-block bar with rounded 18% and adaptive 42.1k/200k, got: '$outBarFloor'"
+              }
+
+              # 7c. Adaptive TokenFormat across <1k, 1k..99.9k, 99.95k boundary, 100k..999k, 999.5k boundary, and >=1M
+              $adaptiveCases = @(
+                  @{ used = 512; limit = 983000; expected = 'ctx: 512/983k' },
+                  @{ used = 42100; limit = 200000; expected = 'ctx: 42.1k/200k' },
+                  @{ used = 99950; limit = 999500; expected = 'ctx: 100k/1.0M' },
+                  @{ used = 1200000; limit = 2000000; expected = 'ctx: 1.2M/2.0M' }
+              )
+              foreach ($tc in $adaptiveCases) {
+                  $jsonAdapt = @{
+                      session_id = 'sess-adapt'
+                      context_window = @{
+                          current_context_tokens = $tc.used
+                          displayed_context_limit = $tc.limit
+                          current_context_used_percentage = 50
+                      }
+                  } | ConvertTo-Json -Compress
+                  $outAdapt = ($jsonAdapt | pwsh -NoProfile -File $statuslineScript) -join "`n"
+                  if (-not $outAdapt.Contains($tc.expected)) {
+                      throw "Expected adaptive token output '$($tc.expected)', got: '$outAdapt'"
+                  }
+              }
+
+              # 7d. Get-CopilotStatuslineOptions hook + PadWtmuxStatus wtmux markup and empty-segment handling
+              $wtmuxPadBin = Join-Path -Path $tmpDir -ChildPath 'fakebin-pad'
+              New-Item -ItemType Directory -Path $wtmuxPadBin -Force | Out-Null
+              $wtmuxPadLog = Join-Path -Path $tmpDir -ChildPath 'copilot-wtmux-pad.log'
+              $fakeWtmuxPad = Join-Path -Path $wtmuxPadBin -ChildPath 'wtmux'
+              [System.IO.File]::WriteAllText($fakeWtmuxPad, "#!/bin/sh`n{ for a in `"`$@`"; do printf '[%s]' `"`$a`"; done; printf '\n'; } >> `"$wtmuxPadLog`"`nexit 0`n", [System.Text.UTF8Encoding]::new($false))
+              chmod +x $fakeWtmuxPad
+
+              $fnOptHook = @(
+                  'function Get-CopilotStatuslineOptions {'
+                  '    return @{'
+                  '        PadWtmuxStatus = $true'
+                  "        ContextBarFillMode = 'floor'"
+                  "        TokenFormat = 'adaptive'"
+                  '    }'
+                  '}'
+              ) -join "`n"
+              [System.IO.File]::WriteAllText($localHook, $fnOptHook, [System.Text.UTF8Encoding]::new($false))
+              $origPath7 = $env:PATH
+              try {
+                  $env:PATH = "${wtmuxPadBin}:${origPath7}"
+                  $env:WTMUX_PANE = '%9'
+                  $env:WTMUX_POPUP_CONTEXT = $null
+
+                  # Both left and right present -> padded ("  <left> " and " <right>  ")
+                  Remove-Item -LiteralPath $wtmuxPadLog -Force -ErrorAction Ignore
+                  $env:WTMUX = '/tmp/s,99001,1'
+                  $outPadBoth = ($jsonBar | pwsh -NoProfile -File $statuslineScript) -join "`n"
+                  if (-not [string]::IsNullOrEmpty($outPadBoth)) { throw "Expected blank footer with PadWtmuxStatus in wtmux mode: '$outPadBoth'" }
+                  $padLines = Get-Content -LiteralPath $wtmuxPadLog
+                  $leftLine = $padLines | Where-Object { $_.Contains('[status-left]') } | Select-Object -Last 1
+                  $rightLine = $padLines | Where-Object { $_.Contains('[status-right]') } | Select-Object -Last 1
+                  if ($leftLine -notmatch '\[status-left\]\[  \S.* \]\[;\]') {
+                      throw "Expected padded status-left ('  <left> '), got: '$leftLine'"
+                  }
+                  if ($rightLine -notmatch '\[status-right\]\[ \S.*  \]$') {
+                      throw "Expected padded status-right (' <right>  '), got: '$rightLine'"
+                  }
+
+                  # Right-only payload -> left stays empty ([]), right is padded (" <right>  ")
+                  Remove-Item -LiteralPath $wtmuxPadLog -Force -ErrorAction Ignore
+                  $env:WTMUX = '/tmp/s,99002,2'
+                  $null = ($jsonRightOnly | pwsh -NoProfile -File $statuslineScript)
+                  $padLinesRight = Get-Content -LiteralPath $wtmuxPadLog
+                  $leftEmptyLine = $padLinesRight | Where-Object { $_.Contains('[status-left]') } | Select-Object -Last 1
+                  $rightOnlyLine = $padLinesRight | Where-Object { $_.Contains('[status-right]') } | Select-Object -Last 1
+                  if ($leftEmptyLine -notmatch '\[status-left\]\[\]\[;\]') {
+                      throw "Expected empty status-left to remain empty with PadWtmuxStatus, got: '$leftEmptyLine'"
+                  }
+                  if ($rightOnlyLine -notmatch '\[status-right\]\[ \S.*  \]$') {
+                      throw "Expected padded status-right for right-only payload, got: '$rightOnlyLine'"
+                  }
+
+                  # Default PadWtmuxStatus = $false -> unpadded in wtmux mode
+                  Remove-Item -LiteralPath $localHook -Force -ErrorAction Ignore
+                  Remove-Item -LiteralPath $wtmuxPadLog -Force -ErrorAction Ignore
+                  $env:WTMUX = '/tmp/s,99003,3'
+                  $null = ($jsonBar | pwsh -NoProfile -File $statuslineScript)
+                  $unpadLines = Get-Content -LiteralPath $wtmuxPadLog
+                  $unpadLeft = $unpadLines | Where-Object { $_.Contains('[status-left]') } | Select-Object -Last 1
+                  $unpadRight = $unpadLines | Where-Object { $_.Contains('[status-right]') } | Select-Object -Last 1
+                  if ($unpadLeft -match '\[status-left\]\[ ' -or $unpadRight -match '\[status-right\]\[ ') {
+                      throw "Expected unpadded wtmux status by default, got left='$unpadLeft' right='$unpadRight'"
+                  }
+
+                  # Env var precedence: COPILOT_STATUSLINE_PAD_WTMUX_STATUS, CONTEXT_BAR_FILL_MODE, TOKEN_FORMAT override invalid hook
+                  $badNewHook = @(
+                      '$CopilotStatuslineOptions = @{'
+                      "    PadWtmuxStatus = 'notabool'"
+                      "    ContextBarFillMode = 'bogus'"
+                      "    TokenFormat = 'bad'"
+                      '}'
+                  ) -join "`n"
+                  [System.IO.File]::WriteAllText($localHook, $badNewHook, [System.Text.UTF8Encoding]::new($false))
+                  Remove-Item -LiteralPath $wtmuxPadLog -Force -ErrorAction Ignore
+                  $env:WTMUX = '/tmp/s,99004,4'
+                  $null = ($jsonBar | pwsh -NoProfile -File $statuslineScript)
+                  $badLines = Get-Content -LiteralPath $wtmuxPadLog
+                  $badLeft = $badLines | Where-Object { $_.Contains('[status-left]') } | Select-Object -Last 1
+                  if ($badLeft -match '\[status-left\]\[ ') {
+                      throw "Expected invalid PadWtmuxStatus to fall back to unpadded default, got: '$badLeft'"
+                  }
+
+                  $env:COPILOT_STATUSLINE_PAD_WTMUX_STATUS = 'true'
+                  $env:COPILOT_STATUSLINE_CONTEXT_BAR_FILL_MODE = 'floor'
+                  $env:COPILOT_STATUSLINE_TOKEN_FORMAT = 'adaptive'
+                  try {
+                      Remove-Item -LiteralPath $wtmuxPadLog -Force -ErrorAction Ignore
+                      $env:WTMUX = '/tmp/s,99005,5'
+                      $null = ($jsonBar | pwsh -NoProfile -File $statuslineScript)
+                      $envPadLines = Get-Content -LiteralPath $wtmuxPadLog
+                      $envLeft = $envPadLines | Where-Object { $_.Contains('[status-left]') } | Select-Object -Last 1
+                      $envRight = $envPadLines | Where-Object { $_.Contains('[status-right]') } | Select-Object -Last 1
+                      if ($envLeft -notmatch '\[status-left\]\[  \S.* \]\[;\]' -or $envRight -notmatch '\[status-right\]\[ \S.*  \]$') {
+                          throw "Expected env var COPILOT_STATUSLINE_PAD_WTMUX_STATUS padding, got left='$envLeft' right='$envRight'"
+                      }
+                      if (-not $envRight.Contains("${oneFilled} 18%% ctx: 42.1k/200k")) {
+                          throw "Expected env var ContextBarFillMode=floor and TokenFormat=adaptive in wtmux markup, got: '$envRight'"
+                      }
+
+                      # Inline output is unchanged when PadWtmuxStatus = true outside wtmux
+                      $env:WTMUX = $null
+                      $outInlineWithPad = ($jsonBar | pwsh -NoProfile -File $statuslineScript) -join "`n"
+                      if ($outInlineWithPad.StartsWith('  ') -or $outInlineWithPad.EndsWith('  ')) {
+                          throw "Expected inline output to remain unpadded when PadWtmuxStatus=true, got: '$outInlineWithPad'"
+                      }
+                  } finally {
+                      $env:COPILOT_STATUSLINE_PAD_WTMUX_STATUS = $null
+                      $env:COPILOT_STATUSLINE_CONTEXT_BAR_FILL_MODE = $null
+                      $env:COPILOT_STATUSLINE_TOKEN_FORMAT = $null
+                  }
+              } finally {
+                  $env:PATH = $origPath7
+                  $env:WTMUX = $null; $env:WTMUX_PANE = $null; $env:WTMUX_POPUP_CONTEXT = $null
+              }
           } finally {
               if ($hadHook) {
                   [System.IO.File]::WriteAllText($localHook, $backupHook, [System.Text.UTF8Encoding]::new($false))
