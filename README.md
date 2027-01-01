@@ -10,7 +10,7 @@ Unix packages follow a GNU Stow-compatible layout mirroring `$HOME`:
 | --- | --- | --- | --- |
 | `bash/` | `.bashrc`, `.bash_aliases`, `.bash_exports`, `.inputrc`, `.profile`, `upgrade.sh` | `$HOME` | Default Unix package |
 | `git/` | `.gitconfig`, `.gitattributes` | `$HOME` | Default package |
-| `nano/` | `.nanorc` | `$HOME` | Default Unix package |
+| `nano/` | `.nanorc`, `.nano/00-empty.nanorc` | `$HOME` | Default Unix package |
 | `tmux/` | `.tmux.conf` | `$HOME` | Default Unix package |
 | `systemd/` | `tmux@.service`, `tmux-resurrect-shutdown@.service`, `tmux-graceful-stop` | `/etc/systemd/system`, `/usr/local/bin` | Portable Linux systemd templates for tmux session preservation across reboots |
 | `gh/` | `.config/gh/config.yml` | `$HOME` | Default Unix package (non-secret CLI prefs; never `hosts.yml`) |
@@ -28,7 +28,7 @@ Unix packages follow a GNU Stow-compatible layout mirroring `$HOME`:
 - **Bash tooling** ([`shmuelie/bash-scripts`](https://github.com/shmuelie/bash-scripts)): reusable Bash Git, Copilot, and developer helper scripts (discovered automatically by `bash/.bashrc` and `bash/upgrade.sh` under `$SOURCE_REPOS/shmuelie/bash-scripts/main`, falling back to `~/.local/share/bash-scripts`).
 - **Optional PowerShell modules**: `PSReadLine`, `CompletionPredictor`, and `posh-git` (fallback when `Shmuelie.Git` is not installed).
 - **tmux**: [TPM (`tmux-plugins/tpm`)](https://github.com/tmux-plugins/tpm) installed under `~/.tmux/plugins/tpm` (guarded in `tmux/.tmux.conf` if not yet installed; run `prefix + I` after installing TPM to fetch `tmux-prefix-highlight`, `tmux-resurrect`, and `tmux-continuum`); optional `tmux-tui` on `PATH` or `$HOME/go/bin/tmux-tui` for the `prefix + O` popup; optional `tmux-resurrect-copilot-save` / `tmux-restore-copilot` from `shmuelie/bash-scripts` for Copilot CLI session restore.
-- **nano**: `nano/.nanorc` includes syntax definitions from `~/.nano/*.nanorc`. Populate `~/.nano/` using [`scopatz/nanorc`](https://github.com/scopatz/nanorc) or by symlinking system definitions from `/usr/share/nano/*.nanorc`.
+- **nano**: `nano/.nanorc` uses `include "~/.nano/*.nanorc"` and ships a comment-only `nano/.nano/00-empty.nanorc` placeholder so `nano` starts cleanly before custom syntax files are added. Populate additional definitions under `~/.nano/` using [`scopatz/nanorc`](https://github.com/scopatz/nanorc) or by symlinking system definitions from `/usr/share/nano/*.nanorc`.
 
 ## Installation
 

@@ -18,6 +18,12 @@ resources:
       path: "[concat(parameters('homeDir'), '/.config/gh')]"
       ensure: true
 
+  - name: Ensure nano syntax directory exists
+    type: Shmuelie.Dsc.FileSystem/Directory
+    properties:
+      path: "[concat(parameters('homeDir'), '/.nano')]"
+      ensure: true
+
   - name: Symlink bash .bashrc
     type: Shmuelie.Dsc.FileSystem/SymbolicLink
     properties:
@@ -71,6 +77,14 @@ resources:
     properties:
       path: "[concat(parameters('homeDir'), '/.nanorc')]"
       target: "[concat(parameters('repoRoot'), '/nano/.nanorc')]"
+
+  - name: Symlink nano .nano/00-empty.nanorc
+    type: Shmuelie.Dsc.FileSystem/SymbolicLink
+    dependsOn:
+      - "[resourceId('Shmuelie.Dsc.FileSystem/Directory', 'Ensure nano syntax directory exists')]"
+    properties:
+      path: "[concat(parameters('homeDir'), '/.nano/00-empty.nanorc')]"
+      target: "[concat(parameters('repoRoot'), '/nano/.nano/00-empty.nanorc')]"
 
   - name: Symlink tmux .tmux.conf
     type: Shmuelie.Dsc.FileSystem/SymbolicLink

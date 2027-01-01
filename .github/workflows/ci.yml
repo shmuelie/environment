@@ -1469,6 +1469,7 @@ jobs:
           [ -L "$tmp/.profile" ]
           [ -L "$tmp/.gitconfig" ]
           [ -L "$tmp/.nanorc" ]
+          [ -L "$tmp/.nano/00-empty.nanorc" ]
           [ -L "$tmp/.tmux.conf" ]
           [ -L "$tmp/.config/gh/config.yml" ]
           [ -L "$tmp/.config/htop/htoprc" ]
@@ -1651,7 +1652,7 @@ jobs:
           )
           sh_default_doc = yaml.safe_load(emitted_sh_default)
           assert sh_default_doc.get("$schema") == expected_schema
-          assert len(sh_default_doc["resources"]) == 11
+          assert len(sh_default_doc["resources"]) == 12
           for res in sh_default_doc["resources"]:
               assert res["type"] == "Shmuelie.Dsc.FileSystem/SymbolicLink"
               assert set(res["properties"].keys()) == {"path", "target"}
@@ -1661,8 +1662,9 @@ jobs:
               text=True,
           )
           sh_all_doc = yaml.safe_load(emitted_sh_all)
-          assert len(sh_all_doc["resources"]) == 13
+          assert len(sh_all_doc["resources"]) == 14
           sh_paths = {r["properties"]["path"] for r in sh_all_doc["resources"]}
+          assert "/tmp/h/.nano/00-empty.nanorc" in sh_paths
           assert "/tmp/h/.config/htop/htoprc" in sh_paths and "/tmp/h/.config/mc/ini" in sh_paths
 
           print("DSC v3 YAML configs and Linux/Windows emitters OK")
@@ -1833,6 +1835,61 @@ jobs:
           grep -qx 'kill-server' "$tmp_test/events.log"
           ! kill -0 "$child_pid" 2>/dev/null
           echo "tmux-graceful-stop unit tests OK"
+
+      - name: Validate nano configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, pty, re, select, shutil, subprocess, tempfile, time
+
+          with open("nano/.nanorc", "r", encoding="utf-8") as f:
+              nanorc = f.read()
+
+          includes = re.findall(r'^\s*include\s+"([^"]+)"\s*$', nanorc, re.MULTILINE)
+          assert includes == ["~/.nano/*.nanorc"], f"Expected single glob include in nano/.nanorc, got: {includes}"
+          assert os.path.isfile("nano/.nano/00-empty.nanorc"), "Missing nano/.nano/00-empty.nanorc placeholder"
+
+          if shutil.which("nano"):
+              def run_nano_check(extra_syntax):
+                  with tempfile.TemporaryDirectory() as tmp:
+                      subprocess.check_call(["./install.sh", "--target", tmp, "nano"], stdout=subprocess.DEVNULL)
+                      assert os.path.islink(os.path.join(tmp, ".nanorc"))
+                      assert os.path.islink(os.path.join(tmp, ".nano", "00-empty.nanorc"))
+                      if extra_syntax:
+                          with open(os.path.join(tmp, ".nano", "sample.nanorc"), "w", encoding="utf-8") as sf:
+                              sf.write('syntax "sample" "\\.sample$"\ncolor green "hello"\n')
+                      # Substitute ~ with tmp so root pw_dir cannot mask missing files in tmp
+                      rc_test = os.path.join(tmp, ".nanorc.test")
+                      with open(rc_test, "w", encoding="utf-8") as rf:
+                          rf.write(nanorc.replace("~/.nano/", f"{tmp}/.nano/"))
+                      env = dict(os.environ, HOME=tmp, TERM="xterm-256color")
+                      master, slave = pty.openpty()
+                      proc = subprocess.Popen(["nano", "-f", rc_test], stdin=slave, stdout=slave, stderr=slave, env=env)
+                      os.close(slave)
+                      out = b""
+                      time.sleep(0.3)
+                      while select.select([master], [], [], 0.05)[0]:
+                          out += os.read(master, 65536)
+                      os.write(master, b"\x18")
+                      time.sleep(0.2)
+                      while select.select([master], [], [], 0.05)[0]:
+                          try:
+                              out += os.read(master, 65536)
+                          except OSError:
+                              break
+                      proc.terminate()
+                      proc.wait(timeout=2)
+                      os.close(master)
+                      clean = re.sub(r'\x1b\[[0-9;?]*[A-Za-z]|\x1b\([A-Z0-9]|\x1b[=>]', '', out.decode("utf-8", errors="replace"))
+                      assert "Error in" not in clean and "Mistakes in" not in clean, f"nano reported rcfile errors:\n{clean}"
+
+              run_nano_check(extra_syntax=False)
+              run_nano_check(extra_syntax=True)
+              print("nano config static and PTY startup checks OK")
+          else:
+              print("nano config static checks OK (nano binary not installed)")
+          PY
 
       - name: Verify LF line endings and trailing newlines
         shell: bash

@@ -1,0 +1,2 @@
+# Placeholder syntax file ensuring `include "~/.nano/*.nanorc"` matches at least
+# one file when no user syntax definitions have been installed under ~/.nano/.
