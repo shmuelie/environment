@@ -2070,8 +2070,16 @@ jobs:
           python3 - <<'PY'
           import subprocess, sys
           files = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          binary_exts = (".png", ".ico")
           failed = []
+          checked = 0
           for f in files:
+              if f.lower().endswith(binary_exts):
+                  continue
+              attr = subprocess.check_output(["git", "check-attr", "binary", "--", f], text=True).strip()
+              if attr.endswith(": set"):
+                  continue
+              checked += 1
               data = open(f, "rb").read()
               if b"\r\n" in data:
                   failed.append(f"{f}: contains CRLF line endings")
@@ -2080,5 +2088,5 @@ jobs:
           if failed:
               print("\n".join(failed), file=sys.stderr)
               sys.exit(1)
-          print(f"Verified {len(files)} files: LF endings and trailing newlines OK")
+          print(f"Verified {checked} text files: LF endings and trailing newlines OK")
           PY

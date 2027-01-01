@@ -8,6 +8,13 @@
 *.json text eol=lf
 *.yaml text eol=lf
 *.yml text eol=lf
+*.md text eol=lf
+*.svg text eol=lf
+*.png binary
+*.ico binary
+.config/** text eol=lf
+assets/*.svg text eol=lf
+docs/** text eol=lf
 bash/* text eol=lf
 copilot/* text eol=lf
 dsc/** text eol=lf

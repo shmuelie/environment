@@ -8,6 +8,10 @@ powershell/Microsoft.PowerShell_paths.ps1
 Thumbs.db
 desktop.ini
 
+# DocFX build output
+_site/
+docs/_site/
+
 # Editor swap and backup files
 *.swp
 *.swo

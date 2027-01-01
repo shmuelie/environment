@@ -31,6 +31,9 @@ Personal cross-platform environment dotfiles and shell startup configurations (L
 - `dsc/` provides user-scoped, non-elevated Microsoft DSC v3 configurations targeting native [`shmuelie/Shmuelie.Dsc`](https://github.com/shmuelie/Shmuelie.Dsc) NativeAOT tools (`shmuelie-dsc-fs`, `shmuelie-dsc-devtools`, `shmuelie-dsc-store`): `dsc/dev-setup.dsc.yaml` (shared Copilot marketplaces/plugins, `uv` tools, and `gh` CLI preferences/aliases), `dsc/linux.dsc.yaml` and `dsc/windows.dsc.yaml` (parameterized dotfile symlinks composing `dev-setup.dsc.yaml` via `Microsoft.DSC/Include`), `dsc/modules.dsc.yaml` (parameterized `modulePath` save via `Microsoft.DSC.Transitional/PowerShellScript`), and OS-level workstation configs `dsc/workstation-linux.dsc.yaml` (Debian/Ubuntu `DSC.PackageManagement/Apt` + `uv`, composing `linux.dsc.yaml`) and `dsc/workstation-windows.dsc.yaml` (`Microsoft.WinGet/Package`, `Microsoft.Windows.Developer/*`, `Shmuelie.Dsc.Store/AppUpdates`, composing `windows.dsc.yaml`) with explicit elevation boundaries.
 - `install.ps1` uses `[CmdletBinding(SupportsShouldProcess)]` (`-WhatIf`/`-Confirm`, `-Copy`, `-Backup`) to link or copy `powershell/` into `$PROFILE`'s directory and `git/` into `$HOME`, plus `-EmitDscConfig` to emit a resolved `Shmuelie.Dsc.FileSystem/SymbolicLink` DSC v3 YAML document.
 
+### Documentation Site (`docs/`, `assets/`)
+- DocFX (`modern` template) documentation site pinned in `.config/dotnet-tools.json` (`2.82.0`), built from `docs/docfx.json` with a custom `docs/template/` overlay (`conceptual.extension.js`, `layout/_master.tmpl`, `public/{main.css,main.js,share.js}`), `assets/` vector masters and raster icons/social preview, and deployed to GitHub Pages via `.github/workflows/pages.yml`.
+
 ### Relationship to Sibling Repositories
 - Reusable CLI and module suites live in `shmuelie/bash-scripts` and `shmuelie/powershell-modules`. Keep this repository focused on dotfiles, shell startup wiring, prompts, and bootstrap scripts rather than duplicating general-purpose helper libraries.
 
@@ -48,3 +51,4 @@ Run the same checks enforced by `.github/workflows/ci.yml`:
 - Bash/sh syntax & lint: `bash -n bash/.bashrc bash/.bash_aliases bash/.bash_exports bash/upgrade.sh install.sh && shellcheck -s bash bash/.bashrc bash/.bash_aliases bash/.bash_exports bash/upgrade.sh install.sh && sh -n bash/.profile && shellcheck -s sh bash/.profile`
 - PowerShell parse & lint: `Invoke-ScriptAnalyzer -Path powershell -Recurse -Severity Error, Warning` and `Invoke-ScriptAnalyzer -Path install.ps1 -Severity Error, Warning`
 - Git config syntax: `git config --file git/.gitconfig --list`
+- DocFX site build: `dotnet tool restore && dotnet docfx docs/docfx.json --warningsAsErrors`
