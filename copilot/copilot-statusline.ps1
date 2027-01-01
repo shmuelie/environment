@@ -210,6 +210,9 @@ function Resolve-StatuslineTokenFormat {
     if ($trimmed.Equals('fixed', [System.StringComparison]::OrdinalIgnoreCase)) {
         return '0.0'
     }
+    if ($trimmed.Equals('adaptive', [System.StringComparison]::OrdinalIgnoreCase)) {
+        return 'adaptive'
+    }
     if ($trimmed -cmatch '^0(?:\.[#0]{1,2})?$') {
         return $trimmed
     }
@@ -260,6 +263,14 @@ function Merge-StatuslineOptionTable {
                     }
                 }
             }
+            'contextbarfillmode' {
+                if ($item.Value -is [string]) {
+                    $v = $item.Value.Trim().ToLowerInvariant()
+                    if ($v -in @('round', 'floor')) {
+                        $Target['ContextBarFillMode'] = $v
+                    }
+                }
+            }
             'tokenformat' {
                 $fmt = Resolve-StatuslineTokenFormat -Value $item.Value
                 if ($null -ne $fmt) {
@@ -287,6 +298,12 @@ function Merge-StatuslineOptionTable {
                 $b = Resolve-StatuslineBoolValue -Value $item.Value
                 if ($null -ne $b) {
                     $Target['RightAlignRightOnly'] = $b
+                }
+            }
+            'padwtmuxstatus' {
+                $b = Resolve-StatuslineBoolValue -Value $item.Value
+                if ($null -ne $b) {
+                    $Target['PadWtmuxStatus'] = $b
                 }
             }
             'aicreditslabel' {
@@ -391,9 +408,11 @@ $cErrorMarker = $colors['ErrorMarker']
 $options = @{
     ContextLayout       = 'bar-first'
     ContextPercentMode  = 'round'
+    ContextBarFillMode  = 'round'
     TokenFormat         = '0.#'
     InlineWidthMargin   = 0
     RightAlignRightOnly = $false
+    PadWtmuxStatus      = $false
     AiCreditsLabel      = 'AI Credits'
     AiCreditsErrorLabel = $null
     ContextErrorLabel   = 'ctx: ?'
@@ -423,10 +442,12 @@ $envOptions = @{}
 $optionEnvMap = @{
     COPILOT_STATUSLINE_CONTEXT_LAYOUT         = 'ContextLayout'
     COPILOT_STATUSLINE_CONTEXT_PERCENT_MODE   = 'ContextPercentMode'
+    COPILOT_STATUSLINE_CONTEXT_BAR_FILL_MODE  = 'ContextBarFillMode'
     COPILOT_STATUSLINE_FIXED_TOKEN_DECIMALS   = 'FixedTokenDecimals'
     COPILOT_STATUSLINE_TOKEN_FORMAT           = 'TokenFormat'
     COPILOT_STATUSLINE_INLINE_WIDTH_MARGIN    = 'InlineWidthMargin'
     COPILOT_STATUSLINE_RIGHT_ALIGN_RIGHT_ONLY = 'RightAlignRightOnly'
+    COPILOT_STATUSLINE_PAD_WTMUX_STATUS       = 'PadWtmuxStatus'
     COPILOT_STATUSLINE_AI_CREDITS_LABEL       = 'AiCreditsLabel'
     COPILOT_STATUSLINE_AI_CREDITS_ERROR_LABEL = 'AiCreditsErrorLabel'
     COPILOT_STATUSLINE_CONTEXT_ERROR_LABEL    = 'ContextErrorLabel'
@@ -461,6 +482,26 @@ function Format-CompactTokenCount {
         [string]$NumberFormat = '0.#'
     )
     $inv = [System.Globalization.CultureInfo]::InvariantCulture
+    if ($NumberFormat -eq 'adaptive') {
+        if ($Tokens -ge 1000000.0) {
+            return ($Tokens / 1000000.0).ToString('0.0', $inv) + 'M'
+        }
+        if ($Tokens -ge 100000.0) {
+            $kRounded = [Math]::Round($Tokens / 1000.0)
+            if ($kRounded -ge 1000.0) {
+                return ($Tokens / 1000000.0).ToString('0.0', $inv) + 'M'
+            }
+            return $kRounded.ToString('0', $inv) + 'k'
+        }
+        if ($Tokens -ge 1000.0) {
+            $kOneDec = [Math]::Round($Tokens / 1000.0, 1)
+            if ($kOneDec -ge 100.0) {
+                return '100k'
+            }
+            return $kOneDec.ToString('0.0', $inv) + 'k'
+        }
+        return ([Math]::Round($Tokens)).ToString('0', $inv)
+    }
     if ($Tokens -ge 1000000.0) {
         return ($Tokens / 1000000.0).ToString($NumberFormat, $inv) + 'M'
     }
@@ -648,7 +689,11 @@ if ($null -ne $payload -and $payload.PSObject.Properties['context_window'] -and 
         }
 
         $clamped = [Math]::Max(0.0, [Math]::Min(100.0, $pct))
-        $filledCount = [int][Math]::Round($clamped / 10.0)
+        $filledCount = if ($options['ContextBarFillMode'] -eq 'floor') {
+            [int][Math]::Floor($clamped / 10.0)
+        } else {
+            [int][Math]::Round($clamped / 10.0)
+        }
         $emptyCount = 10 - $filledCount
         $barColor = if ($null -ne $colors['Context']) {
             $colors['Context']
@@ -800,6 +845,14 @@ if ($ownsWtmux -and
     ($null -ne (Get-Command -Name Set-WtmuxStatusBar -ErrorAction Ignore))) {
     $leftMarkup = ConvertTo-WtmuxMarkup -Text $gitSegment
     $rightMarkup = ConvertTo-WtmuxMarkup -Text $rightSegment
+    if ($options['PadWtmuxStatus']) {
+        if (-not [string]::IsNullOrEmpty($leftMarkup)) {
+            $leftMarkup = "  $leftMarkup "
+        }
+        if (-not [string]::IsNullOrEmpty($rightMarkup)) {
+            $rightMarkup = " $rightMarkup  "
+        }
+    }
     if (Set-WtmuxStatusBar -Left $leftMarkup -Right $rightMarkup) {
         Write-Output ''
         exit 0

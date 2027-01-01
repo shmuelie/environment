@@ -165,16 +165,18 @@ $CopilotStatuslineColors = @{
     ErrorMarker  = "$([char]0x1B)[2m"
 }
 ```
-- Customize layout and formatting via `$CopilotStatuslineOptions` or `Get-CopilotStatuslineOptions` in `~/.copilot/statusline.local.ps1`, or via `COPILOT_STATUSLINE_*` environment variables (higher precedence). Supported keys: `ContextLayout` (`bar-first` default or `label-first`), `ContextPercentMode` (`round` default or `floor`), `TokenFormat` (`0.#` default, `0.0`, `0.##`, `0.00`, `compact`, or `fixed`) / `FixedTokenDecimals` (`$true`/`$false`), `InlineWidthMargin` (integer `>= 0`, default `0`), `RightAlignRightOnly` (`$false` default), `AiCreditsLabel` (`AI Credits` default), and explicit error-label overrides (`AiCreditsErrorLabel`, `ContextErrorLabel`, `CostErrorLabel`, `GitErrorLabel`). Invalid values fall back safely to defaults:
+- Customize layout and formatting via `$CopilotStatuslineOptions` or `Get-CopilotStatuslineOptions` in `~/.copilot/statusline.local.ps1`, or via `COPILOT_STATUSLINE_*` environment variables (higher precedence). Supported keys: `ContextLayout` (`bar-first` default or `label-first`), `ContextPercentMode` (`round` default or `floor`), `ContextBarFillMode` (`round` default or `floor`, controlling the 10-cell progress bar fill count independently of the percentage label), `TokenFormat` (`0.#` default, `0.0`, `0.##`, `0.00`, `compact`, `fixed`, or `adaptive` — which formats `<100k` with 1 decimal like `42.1k`, `100k..999k` as whole thousands like `200k`, and `>=1M` with 1 decimal like `1.2M`) / `FixedTokenDecimals` (`$true`/`$false`), `InlineWidthMargin` (integer `>= 0`, default `0`), `RightAlignRightOnly` (`$false` default), `PadWtmuxStatus` (`$false` default; wraps non-empty `wtmux` `status-left` as `"  <left> "` and `status-right` as `" <right>  "` while leaving empty segments and inline output unchanged), `AiCreditsLabel` (`AI Credits` default), and explicit error-label overrides (`AiCreditsErrorLabel`, `ContextErrorLabel`, `CostErrorLabel`, `GitErrorLabel`). Invalid values fall back safely to defaults:
 
 ```powershell
 # ~/.copilot/statusline.local.ps1
 $CopilotStatuslineOptions = @{
     ContextLayout       = 'label-first'
     ContextPercentMode  = 'floor'
-    TokenFormat         = '0.0'
+    ContextBarFillMode  = 'floor'
+    TokenFormat         = 'adaptive'
     InlineWidthMargin   = 4
     RightAlignRightOnly = $true
+    PadWtmuxStatus      = $true
     AiCreditsLabel      = 'AIU'
 }
 ```
