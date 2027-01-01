@@ -2,6 +2,8 @@
 
 Cross-platform dotfiles, shell profiles, and tool configurations for Linux/WSL and Windows.
 
+**Documentation:** [https://shmuelie.github.io/environment/](https://shmuelie.github.io/environment/)
+
 ## Repository Layout
 
 Unix packages follow a GNU Stow-compatible layout mirroring `$HOME`:

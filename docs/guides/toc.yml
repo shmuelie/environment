@@ -1,0 +1,14 @@
+- name: Overview
+  href: index.md
+- name: Installation & Bootstrap
+  href: installation.md
+- name: Declarative Setup (DSC v3)
+  href: dsc.md
+- name: Unix Packages & Upgrade
+  href: unix.md
+- name: PowerShell & wtmux
+  href: powershell.md
+- name: Copilot CLI Status Line
+  href: copilot-statusline.md
+- name: Overrides & Validation
+  href: customization.md

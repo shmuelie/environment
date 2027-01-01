@@ -1,0 +1,64 @@
+{
+  "$schema": "https://raw.githubusercontent.com/dotnet/docfx/main/schemas/docfx.schema.json",
+  "build": {
+    "content": [
+      {
+        "files": [
+          "**/*.md",
+          "**/toc.yml"
+        ],
+        "exclude": [
+          "_site/**"
+        ]
+      }
+    ],
+    "resource": [
+      {
+        "src": "../assets",
+        "files": [
+          "logo.svg",
+          "favicon.svg",
+          "favicon.ico",
+          "apple-touch-icon.png",
+          "social-preview.png"
+        ],
+        "dest": "images"
+      },
+      {
+        "files": [
+          "robots.txt"
+        ]
+      }
+    ],
+    "sitemap": {
+      "baseUrl": "https://shmuelie.github.io/environment/",
+      "priority": 0.5,
+      "changefreq": "weekly"
+    },
+    "output": "_site",
+    "template": [
+      "default",
+      "modern",
+      "template"
+    ],
+    "globalMetadata": {
+      "_appName": "shmuelie/environment",
+      "_appTitle": "shmuelie/environment",
+      "_appLogoPath": "images/logo.svg",
+      "_appFaviconPath": "images/favicon.ico",
+      "_appFooter": "MIT License · Shmueli Englard · <a href=\"https://github.com/shmuelie/environment\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub</a>",
+      "_siteBaseUrl": "https://shmuelie.github.io/environment/",
+      "_defaultDescription": "Cross-platform dotfiles, shell profiles, Microsoft DSC v3 configurations, and developer tool setups for Linux/WSL and Windows.",
+      "_socialImagePath": "images/social-preview.png",
+      "_socialImageAlt": "shmuelie/environment — Cross-platform dotfiles, shell profiles, and tool configurations for Linux/WSL and Windows",
+      "_enableSearch": true,
+      "_enableNewTab": true,
+      "_disableContribution": false,
+      "_gitContribute": {
+        "repo": "https://github.com/shmuelie/environment",
+        "branch": "main"
+      },
+      "_gitUrlPattern": "github"
+    }
+  }
+}
